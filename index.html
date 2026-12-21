@@ -62,7 +62,10 @@
   .sys { color: var(--dim); } .time { color: var(--yellow); } .up { color: var(--red); } .down { color: var(--green); }
   .flat { color: var(--white); } .me { color: var(--cyan); } .fill { color: var(--yellow); font-weight: bold; }
   .warn { color: var(--magenta); } .info { color: var(--fg); } .ok { color: var(--green); } .bad { color: var(--red); }
-  #intro { flex: 1; overflow-y: auto; padding: 12px 14px 24px; }
+  #intro { flex: 1; overflow-y: auto; overflow-x: hidden; padding: 12px 14px 24px; }
+  #intro details { margin-top: 6px; color: var(--dim); }
+  #intro summary { cursor: pointer; }
+  .hash { word-break: break-all; overflow-wrap: anywhere; color: var(--dim); font-size: 13px; margin-top: 4px; }
   #intro h1 { font-size: 18px; color: var(--yellow); margin: 0 0 6px; font-weight: normal; }
   #intro h2 { font-size: 15px; color: var(--cyan); margin: 16px 0 4px; font-weight: normal; }
   #intro p, #intro li { margin: 2px 0; }
@@ -1281,7 +1284,10 @@
     const pre = C.pregameLines(view.pre);
     const box = $('predata'); box.innerHTML = '';
     for (const l of pre) line(box, l);
-    line(box, { t: '本場雜湊（結算時驗證）：' + view.pre.session_sha256, c: 'sys' });
+    // 雜湊 64 字元不斷行會把直式頁面撐寬（Koi 實測），預設收起，需要的人自己點開
+    const det = document.createElement('details'), sum = document.createElement('summary'), hv = document.createElement('div');
+    sum.textContent = '本場雜湊（點開看，結算時驗證用）'; hv.className = 'hash'; hv.textContent = view.pre.session_sha256;
+    det.appendChild(sum); det.appendChild(hv); box.appendChild(det);
     if (!firstTime) {
       $('log').innerHTML = '';
       addLines([{ t: '══════ 換一場新盤 ══════', c: 'time' }, ...pre, { t: '本場雜湊：' + view.pre.session_sha256.slice(0, 16) + '…', c: 'sys' }]);
