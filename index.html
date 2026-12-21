@@ -1292,7 +1292,9 @@
     $('intro').classList.add('hidden');
     for (const id of ['newgame', 'newgame2', 'mid', 'bar']) $(id).classList.remove('hidden');
     addLines(C.pregameLines(view.pre));
-    send('開盤'); $('cmd').focus();
+    send('開盤');
+    // 手機不要自動聚焦：會彈出鍵盤把畫面壓扁（Koi 實測）；只有電腦（無觸控）才自動把游標放進輸入框
+    if (!(navigator.maxTouchPoints > 0) && !('ontouchstart' in window)) $('cmd').focus();
   });
   $('newgame2').addEventListener('click', () => start(randomSeed(), false));   // 只在橫式盤中顯示，結算時藏起來
   $('newgame').addEventListener('click', (e) => (view && view.phase === 'settled' ? confirmNew(e) : start(randomSeed(), false)));
