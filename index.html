@@ -1,0 +1,1311 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#000000">
+<title>在MUD裡面被上沖下洗</title>
+<style>
+  :root {
+    --bg: #000; --fg: #c8c8c8; --dim: #7a7a7a; --yellow: #ffd75f; --red: #ff5f5f;
+    --green: #5fd75f; --cyan: #5fd7ff; --magenta: #ff87ff; --white: #ffffff; --line: #303030; --frame: #8a8a8a;
+    --font: "Cascadia Mono", Consolas, "Noto Sans Mono CJK TC", "Sarasa Mono TC", "MingLiU", "PingFang TC", monospace;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--fg); }
+  body { font: 15px/1.55 var(--font); display: flex; flex-direction: column; height: 100dvh; }
+  /* 古早 cmd 外框（thread/027）：上下框線是真的 ╔═╗／╚═╝ 字元，左右 ║ 用雙線邊框（字元直排在不定高度下對不齊） */
+  #titlebar, #botbar { flex: none; display: flex; align-items: center; white-space: nowrap; overflow: hidden; color: var(--frame); line-height: 1.6; }
+  #titlebar .ttl { flex: none; color: var(--yellow); }
+  .rule { flex: 1 1 1ch; min-width: 1ch; overflow: hidden; }   /* 框線 ═ 填充段；不可叫 .fill（那是成交訊息的黃色加粗） */
+  .fc { flex: none; }
+  #titlebar #status { flex: none; padding: 0 4px; border: none; color: var(--white); }
+  #inner { flex: 1; min-height: 0; display: flex; flex-direction: column; margin: 0 0.5ch; border-left: 3px double var(--frame); border-right: 3px double var(--frame); }
+  #newgame { flex: none; font-size: 13px; padding: 2px 8px; margin: 0 4px; color: var(--dim); border-color: #444; }
+  #newgame2 { display: none; }   /* 直式用標題列那顆；橫式在下面 @media 換成底部列這顆（純 CSS，不靠轉向事件） */
+  @media (orientation: portrait) {
+    #titlebar { flex-wrap: wrap; }
+    #titlebar #status { order: 10; flex-basis: 100%; white-space: normal; margin: 0 0.5ch; padding: 2px 8px; border-left: 3px double var(--frame); border-right: 3px double var(--frame); border-bottom: 1px solid var(--line); }
+    #titlebar #status:empty { display: none; }
+  }
+  #row2 { flex-wrap: wrap; }
+  #row2 button, #row2 a.btn { min-width: 22%; }
+  #status { flex: none; padding: 6px 10px; border-bottom: 1px solid var(--line); color: var(--white);
+            font-size: 14px; line-height: 1.5; }
+  #status span:not(.sep) { white-space: nowrap; }
+  #status .t { color: var(--yellow); } #status .sep { color: var(--dim); }
+  #mid { flex: 1; display: flex; min-height: 0; }
+  #log { flex: 1; overflow-y: auto; padding: 8px 10px; min-width: 0; }
+  #log div { white-space: pre-wrap; word-break: break-word; margin: 0 0 3px; }
+  #prices { flex: none; width: 92px; overflow-y: auto; border-left: 1px solid var(--line); padding: 8px 6px; font-size: 13px; }
+  #prices div { display: flex; justify-content: space-between; }
+  #prices .h { color: var(--dim); display: block; margin-bottom: 4px; }
+  #prices .tm { color: var(--dim); }
+  #bar { flex: none; border-top: 1px solid var(--line); padding: 6px 8px calc(6px + env(safe-area-inset-bottom)); }
+  #row1 { display: flex; gap: 6px; }
+  #cmd { flex: 1; min-width: 0; background: #0a0a0a; color: var(--white); border: 1px solid #444; border-radius: 0;
+         font: 16px var(--font); padding: 8px; caret-color: var(--yellow); }
+  #cmd::placeholder { color: #555; }
+  #row2 { display: flex; gap: 6px; margin-top: 6px; }
+  #hint { font-size: 12px; color: var(--dim); margin-top: 6px; line-height: 1.5; }
+  button.confirm { color: var(--magenta); border-color: #7a3d6e; }
+  button { flex: 1; background: #000; color: var(--fg); border: 1px solid #555; border-radius: 0;
+           font: 16px var(--font); padding: 9px 0; }
+  button:active { background: #222; }
+  a.btn { flex: 1; display: flex; align-items: center; justify-content: center; background: #000; color: var(--fg); border: 1px solid #555;
+          font: 16px var(--font); padding: 9px 0; text-decoration: none; box-sizing: border-box; }
+  a.btn:active { background: #222; }
+  .url { user-select: all; -webkit-user-select: all; word-break: break-all; color: var(--fg); border: 1px dashed #555; padding: 6px; margin: 4px 0; }
+  button.buy { color: var(--red); border-color: #803030; }
+  button.sell { color: var(--green); border-color: #2f7a2f; }
+  button.go { color: var(--yellow); border-color: #806a2f; flex: none; padding: 8px 12px; }
+  .sys { color: var(--dim); } .time { color: var(--yellow); } .up { color: var(--red); } .down { color: var(--green); }
+  .flat { color: var(--white); } .me { color: var(--cyan); } .fill { color: var(--yellow); font-weight: bold; }
+  .warn { color: var(--magenta); } .info { color: var(--fg); } .ok { color: var(--green); } .bad { color: var(--red); }
+  #intro { flex: 1; overflow-y: auto; padding: 12px 14px 24px; }
+  #intro h1 { font-size: 18px; color: var(--yellow); margin: 0 0 6px; font-weight: normal; }
+  #intro h2 { font-size: 15px; color: var(--cyan); margin: 16px 0 4px; font-weight: normal; }
+  #intro p, #intro li { margin: 2px 0; }
+  #intro ul { margin: 0; padding-left: 1.2em; }
+  #intro code { color: var(--white); }
+  #intro .data div { white-space: pre-wrap; }
+  #start { display: block; width: 100%; margin-top: 18px; color: var(--yellow); border-color: var(--yellow); font-size: 18px; padding: 12px 0; }
+  .hidden { display: none !important; }
+  /* 橫式（thread/027）：左敘述、右價格欄、底部指令列橫貫（買賣等快轉＋輸入框＋換一場）；按鈕觸控高度同直式 */
+  @media (orientation: landscape) {
+    #prices { width: 132px; font-size: 14px; }
+    #bar { display: flex; flex-wrap: wrap; align-items: stretch; gap: 6px; }
+    #hint { flex-basis: 100%; order: 0; margin-top: 0; }
+    #row2 { order: 1; flex: 3; margin-top: 0; flex-wrap: nowrap; }
+    #row2 button, #row2 a.btn { min-width: 0; }
+    #row1 { order: 2; flex: 2; }
+    #titlebar #newgame { display: none; }
+    #newgame2 { display: block; flex: none; font-size: 16px; padding: 9px 10px; margin: 0; }
+    body[data-phase="settled"] #newgame2 { display: none; }   /* 結算時底部列已有「換一場」（要按兩次） */
+  }
+  @media (max-width: 420px) { body { font-size: 14px; } #prices { width: 74px; font-size: 12px; } #prices .tm { display: none; } }
+</style>
+</head>
+<body>
+
+<div id="titlebar"><span class="fc">╔═</span><span class="ttl"> 在MUD裡面被上沖下洗 </span><span class="rule">════════════════════════════════════════════════════════════════════════════════════════════════════════════════════════════════════════════════════════════════════════════════════════════════════════════════════════════════════════════════</span><span id="status"></span><button id="newgame" class="hidden">換一場</button><span class="fc">═╗</span></div>
+<div id="inner">
+<section id="intro">
+  <h1>■ 在MUD裡面被上沖下洗　台股當沖文字遊戲</h1>
+  <p class="sys">這是合成盤，不是真實股票。每場隨機產生一個新盤，開局就算好雜湊，結算時可以驗證盤面沒被改過。整個遊戲只有這一個檔案，離線也能玩。直式、橫式都能玩，手機轉向自動切換版面。</p>
+
+  <h2>■ 怎麼玩</h2>
+  <ul>
+    <li>09:00 開盤到 13:25，每 15 分鐘一段，盤勢一行一行出現。右邊是每段收盤價（紅漲綠跌）。</li>
+    <li>每段開始前你決定買、賣或等；一做決定，這 15 分鐘就揭曉。</li>
+    <li>可以做多也可以放空，空手開始。可以加碼、可以分批出場。反方向下單只會平倉，不會直接反手；要反手，下一段再開新倉。</li>
+    <li>13:25 會公布兩次試撮價，你決定現在平倉，還是保留到 13:30 收盤競價。空手不能新開倉。</li>
+  </ul>
+
+  <h2>■ 按鈕</h2>
+  <ul>
+    <li><span class="up">買</span>／<span class="down">賣</span>：張數打在輸入框，沒打就是 1 張。輸入框打 <code>3 229</code> 再按買，是掛 229 買 3 張。</li>
+    <li><span class="time">等</span>：進到下一段。　<span class="time">快轉</span>：跳到有變化才叫你（最多 4 段）。</li>
+    <li>13:25 按鈕會變成 平倉／保留。「換一場」隨時可以開新盤。</li>
+    <li>結算後先按「複製紀錄」，再按「給回饋」開表單，把紀錄貼到第一題。結算後的「換一場」要按兩次才換，免得誤觸。</li>
+  </ul>
+
+  <h2>■ 指令（也可以直接打字）</h2>
+  <ul>
+    <li><code>買3</code>　<code>賣2</code>　市價買進、放空（或賣出）</li>
+    <li><code>回補</code>　<code>買回2</code>　回補空單；<code>賣出</code>　賣掉多單；<code>平倉</code>　<code>平2</code>　全部或部分出場</li>
+    <li><code>觀望</code>＝<code>等</code>；<code>快轉</code>；<code>部位</code>　看部位；<code>取消</code>　撤掉掛單和停損停利；<code>換一場</code>；<code>說明</code>　叫出指令表</li>
+  </ul>
+
+  <h2>■ 停損、停利、掛單</h2>
+  <ul>
+    <li><code>停損228.5</code>　<code>停利240</code>　掛在價位；<code>停損3</code>　<code>停利5</code>　是離你成本幾檔（數字遠小於股價就當檔數）。一檔幾元照台股：50 元以下 0.05、50–100 元 0.1、100–500 元 0.5、500–1000 元 1、千元以上 5，價位跨級距跳動跟著換。</li>
+    <li>進場前後都能掛，設停損停利不會讓時間往前走。沒掛就是裸倉：盤中不會自動出場，抱到你自己出場或 13:25。要不要設由你決定。</li>
+    <li>停損停利涵蓋你全部部位，之後加碼也一起涵蓋。同一分鐘兩個都碰到，算停損先成交。</li>
+    <li>停損在急漲急跌的段（一段漲跌超過 1%）會多滑一檔；停利照你設的價成交。</li>
+    <li>掛單 <code>買3 229</code>：低於現價是「跌到才買」，要穿過一檔才成交（只碰到不算）；高於現價是「漲破追買」，急速段滑一檔。賣同理。</li>
+    <li>掛單也算這段的決定，掛完就揭曉；這段沒成交就失效。手上有部位時，可以同時有停損停利和一張掛單。</li>
+  </ul>
+
+  <h2>■ 成本與風險</h2>
+  <ul>
+    <li>手續費 2.8 折加當沖證交稅，一買一賣約 0.230%，照實際張數算。200 多元的股票，一張來回大約 500 多元。</li>
+    <li>一次下單超過上一段成交量 1% 會滑價（3% 滑 2 檔、6% 滑 3 檔），每段開始時會告訴你門檻張數。</li>
+    <li>當沖額度 500 萬；當天虧損到 8 萬，系統強制平倉收工。</li>
+  </ul>
+
+  <h2>■ 判讀（選配，不想玩可以不理）</h2>
+  <ul>
+    <li>打 <code>判 回補</code> 記下你覺得「上一段是誰在動」，結算才對答案，只算這一題。</li>
+    <li>可選：攻擊（有人主動追買）、倒貨（有人主動砸賣）、出貨（買單打上去卻漲不動，上面有人一直賣）、吸籌（賣單砸下去卻跌不動，下面有人一直接）、多了結（多單獲利賣出）、空了結（空單獲利回補）、回補（空單被迫回補）、拉鋸、不確定。</li>
+    <li>快轉跳過的段只能判最後一段，避免看完後面才回頭答。</li>
+  </ul>
+
+  <h2>■ 今日盤前</h2>
+  <div class="data" id="predata"><div class="sys">連線中…</div></div>
+
+  <button id="start" disabled>09:00 開盤</button>
+</section>
+
+<div id="mid" class="hidden">
+  <div id="log"></div>
+  <div id="prices"></div>
+</div>
+<div id="bar" class="hidden">
+  <div id="row1">
+    <input id="cmd" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="send" placeholder="張數或指令，例：3、停損228.5">
+    <button class="go" id="send">送</button>
+    <button id="newgame2" class="hidden">換一場</button>
+  </div>
+  <div id="hint" class="hidden"></div>
+  <div id="row2"></div>
+</div>
+</div>
+<div id="botbar"><span class="fc">╚</span><span class="rule">════════════════════════════════════════════════════════════════════════════════════════════════════════════════════════════════════════════════════════════════════════════════════════════════════════════════════════════════════════════════</span><span class="fc">╝</span></div>
+
+<script>
+/* 當沖 MUD 核心（單機版）：盤面產生器＋規則引擎＋敘述模板。
+ * 引擎與敘述逐行對照主版 app/engine.py、app/narrate.py；產生器移植 Mu 的 generate_v8_synthetic.py（thread/010 規格）。
+ * 瀏覽器與 Node 共用；不呼叫任何網路。 */
+(function (root) {
+  'use strict';
+
+  // ================= 工具 =================
+  function sha256(str) {
+    const bytes = new TextEncoder().encode(str);
+    const K = [0x428a2f98,0x71374491,0xb5c0fbcf,0xe9b5dba5,0x3956c25b,0x59f111f1,0x923f82a4,0xab1c5ed5,0xd807aa98,0x12835b01,0x243185be,0x550c7dc3,0x72be5d74,0x80deb1fe,0x9bdc06a7,0xc19bf174,0xe49b69c1,0xefbe4786,0x0fc19dc6,0x240ca1cc,0x2de92c6f,0x4a7484aa,0x5cb0a9dc,0x76f988da,0x983e5152,0xa831c66d,0xb00327c8,0xbf597fc7,0xc6e00bf3,0xd5a79147,0x06ca6351,0x14292967,0x27b70a85,0x2e1b2138,0x4d2c6dfc,0x53380d13,0x650a7354,0x766a0abb,0x81c2c92e,0x92722c85,0xa2bfe8a1,0xa81a664b,0xc24b8b70,0xc76c51a3,0xd192e819,0xd6990624,0xf40e3585,0x106aa070,0x19a4c116,0x1e376c08,0x2748774c,0x34b0bcb5,0x391c0cb3,0x4ed8aa4a,0x5b9cca4f,0x682e6ff3,0x748f82ee,0x78a5636f,0x84c87814,0x8cc70208,0x90befffa,0xa4506ceb,0xbef9a3f7,0xc67178f2];
+    const H = [0x6a09e667,0xbb67ae85,0x3c6ef372,0xa54ff53a,0x510e527f,0x9b05688c,0x1f83d9ab,0x5be0cd19];
+    const l = bytes.length, nb = ((l + 9 + 63) >> 6) << 6;
+    const m = new Uint8Array(nb); m.set(bytes); m[l] = 0x80;
+    const dv = new DataView(m.buffer);
+    dv.setUint32(nb - 4, (l * 8) >>> 0); dv.setUint32(nb - 8, Math.floor(l / 0x20000000));
+    const w = new Array(64);
+    const r = (x, n) => (x >>> n) | (x << (32 - n));
+    for (let o = 0; o < nb; o += 64) {
+      for (let i = 0; i < 16; i++) w[i] = dv.getUint32(o + i * 4);
+      for (let i = 16; i < 64; i++) {
+        const s0 = r(w[i - 15], 7) ^ r(w[i - 15], 18) ^ (w[i - 15] >>> 3);
+        const s1 = r(w[i - 2], 17) ^ r(w[i - 2], 19) ^ (w[i - 2] >>> 10);
+        w[i] = (w[i - 16] + s0 + w[i - 7] + s1) >>> 0;
+      }
+      let [a, b, c, d, e, f, g, h] = H;
+      for (let i = 0; i < 64; i++) {
+        const t1 = (h + (r(e, 6) ^ r(e, 11) ^ r(e, 25)) + ((e & f) ^ (~e & g)) + K[i] + w[i]) >>> 0;
+        const t2 = ((r(a, 2) ^ r(a, 13) ^ r(a, 22)) + ((a & b) ^ (a & c) ^ (b & c))) >>> 0;
+        h = g; g = f; f = e; e = (d + t1) >>> 0; d = c; c = b; b = a; a = (t1 + t2) >>> 0;
+      }
+      H[0] = (H[0] + a) >>> 0; H[1] = (H[1] + b) >>> 0; H[2] = (H[2] + c) >>> 0; H[3] = (H[3] + d) >>> 0;
+      H[4] = (H[4] + e) >>> 0; H[5] = (H[5] + f) >>> 0; H[6] = (H[6] + g) >>> 0; H[7] = (H[7] + h) >>> 0;
+    }
+    return H.map((x) => x.toString(16).padStart(8, '0')).join('');
+  }
+
+  function sortKeys(v) {
+    if (Array.isArray(v)) return v.map(sortKeys);
+    if (v && typeof v === 'object') { const o = {}; for (const k of Object.keys(v).sort()) o[k] = sortKeys(v[k]); return o; }
+    return v;
+  }
+  function canonical(session) {
+    const d = Object.assign({}, session); delete d.session_sha256;
+    return JSON.stringify(sortKeys(d));
+  }
+  const HASH_FORMAT = 'SHA-256 of UTF-8 canonical JSON: all session fields except session_sha256, keys sorted, no spaces, numbers in JavaScript shortest form (JSON.stringify)';
+
+  // ================= 敘述（對照 narrate.py） =================
+  const L = (t, c) => ({ t, c: c || 'info' });
+  const n0 = (x) => Math.round(x).toLocaleString('en-US');
+  // 台股升降單位：<10 0.01、10–50 0.05、50–100 0.1、100–500 0.5、500–1000 1、≥1000 5；跨級距 tick 跟著換
+  const TICK_LEVELS = [[10, 0.01], [50, 0.05], [100, 0.1], [500, 0.5], [1000, 1], [Infinity, 5]];
+  const rc = (x) => Math.round(x * 100) / 100;
+  function tickOf(p) { for (const [lim, t] of TICK_LEVELS) if (p < lim - 1e-9) return t; return 5; }
+  function onGrid(x) { const t = tickOf(x); return Math.abs(x / t - Math.round(x / t)) < 1e-6; }
+  function addTicks(p, n) { for (let i = 0; i < Math.abs(n); i++) p = rc(n > 0 ? p + tickOf(p) : p - tickOf(p - 1e-6)); return rc(p); }
+  function snapPrice(x) { const t = tickOf(x); return rc(Math.round(x / t) * t); }
+  function floorTick(x) { const t = tickOf(x); return rc(Math.floor(x / t + 1e-9) * t); }
+  function ceilTick(x) { const t = tickOf(x); return rc(Math.ceil(x / t - 1e-9) * t); }
+  const px = (x) => { let dec = x < 50 ? 2 : x < 500 ? 1 : 0; if (Math.abs(x * 10 ** dec - Math.round(x * 10 ** dec)) > 1e-6) dec = 2; return x.toFixed(dec); };
+  const pct = (x) => (x >= 0 ? '+' : '') + x.toFixed(2) + '%';
+  const money = (x) => (x >= 0 ? '+' : '-') + Math.abs(Math.round(x)).toLocaleString('en-US');
+
+  function volPhrase(r) {
+    if (r >= 1.05) return `量放大了（量比 ${r.toFixed(2)}）`;
+    if (r <= 0.65) return `量縮得很安靜（量比 ${r.toFixed(2)}）`;
+    return `量跟平常差不多（量比 ${r.toFixed(2)}）`;
+  }
+  // ===== 敘述句型庫（reference/narration-templates.md，thread/014 Koi 核准接入）=====
+  // 選句只看可見數值；句型資料裡沒有狀態欄，敘述器拿到的段資料也先剝掉隱藏欄位。
+  // s＝本段可見數值、p＝前一段（可見）、d＝{ hi, lo：本段之前今天的高低, prev：昨收 }
+  const NARRATION_TEMPLATES = (() => {
+  const up = (s) => (s.high - Math.max(s.open, s.close)) / s.open * 100;   // 上影線長度 %
+  const dn = (s) => (Math.min(s.open, s.close) - s.low) / s.open * 100;    // 下影線長度 %
+  const rng = (s) => (s.high - s.low) / s.open * 100;
+  const nearHi = (s) => (s.high - s.close) / s.open * 100 <= 0.12, nearLo = (s) => (s.close - s.low) / s.open * 100 <= 0.12;
+  const c = (s) => s.change_pct, o = (s) => s.outer_pct, v = (s) => s.volume_ratio;
+
+    return [
+    { id: 1, slot: '價', kind: 'price', cond: "c≥1.2 且收在段高附近", when: (s) => c(s) >= 1.2 && nearHi(s), text: "一路往上噴，{開} 拉到 {收}（{漲跌}），收在這段最高附近。" },
+    { id: 2, slot: '價', kind: 'price', cond: "c≥0.8", when: (s) => c(s) >= 0.8, text: "整段往上攻，最高摸到 {高}，收 {收}（{漲跌}）。" },
+    { id: 3, slot: '盤', kind: 'flow', cond: "c≥0.4 且外盤≥65", when: (s) => c(s) >= 0.4 && o(s) >= 65, text: "買單一直往上掃，外盤 {外盤}%，價格跟著拉上去。" },
+    { id: 4, slot: '盤', kind: 'flow', cond: "c≥0.4 且量比≥1.3", when: (s) => c(s) >= 0.4 && v(s) >= 1.3, text: "量一出來價格就往上衝，這段 {量} 張、量比 {量比}。" },
+    { id: 5, slot: '價', kind: 'price', cond: "收盤創今天新高", when: (s, p, d) => s.close > d.hi, text: "{收} 站上今天新高，這段 {漲跌}。" },
+    { id: 6, slot: '盤', kind: 'book', cond: "c≥0.3 且委賣<委買×0.7", when: (s) => c(s) >= 0.3 && s.ask_depth_lots < s.bid_depth_lots * 0.7, text: "上面委賣只掛 {委賣} 張，價格往上頂沒什麼擋。" },
+    { id: 7, slot: '價', kind: 'price', cond: "段內先跌 0.3% 以上再收紅", when: (s) => (s.open - s.low) / s.open * 100 >= 0.3 && c(s) > 0, text: "先往下探到 {低}，接著一路拉回來，收 {收}（{漲跌}）。" },
+    { id: 8, slot: '盤', kind: 'flow', cond: "0.2≤c<1.2 且外盤 55–70", when: (s) => c(s) >= 0.2 && c(s) < 1.2 && o(s) >= 55 && o(s) <= 70, text: "買盤一波接一波追上來，外盤 {外盤}%，{開} 走到 {收}。" },
+    { id: 9, slot: '價', kind: 'price', cond: "前一段跌≥0.3% 且這段漲≥0.2%", when: (s, p) => p && c(p) <= -0.3 && c(s) >= 0.2, text: "前一段的跌勢停住，這段彈回 {漲跌} 到 {收}。" },
+    { id: 10, slot: '價', kind: 'price', cond: "由黑翻紅（前一段收低於昨收、這段收高於昨收）", when: (s, p, d) => s.open < d.prev && s.close > d.prev, text: "價格翻紅，從 {開} 站回平盤上方的 {收}。" },
+    { id: 11, slot: '盤', kind: 'flow', cond: "c≥0.2 且量比 1.0–1.4", when: (s) => c(s) >= 0.2 && v(s) >= 1.0 && v(s) < 1.4, text: "量溫溫地放大（量比 {量比}），價格往上拉了 {漲跌}。" },
+    { id: 12, slot: '價', kind: 'price', cond: "0.1≤c<0.6 且量比≤1.0", when: (s) => c(s) >= 0.1 && c(s) < 0.6 && v(s) <= 1.0, text: "量沒放出來（量比 {量比}），價格慢慢往上墊，{開} 到 {收}。" },
+    { id: 13, slot: '價', kind: 'price', cond: "0.1≤c<0.6", when: (s) => c(s) >= 0.1 && c(s) < 0.6, text: "價格往上小漲 {漲跌}，收 {收}，漲得不急。" },
+    { id: 14, slot: '盤', kind: 'flow', cond: "0<c<0.6 且外盤 50–65", when: (s) => c(s) > 0 && c(s) < 0.6 && o(s) >= 50 && o(s) <= 65, text: "買賣差不多，外盤略多一點（{外盤}%），價格小漲。" },
+    { id: 15, slot: '價', kind: 'price', cond: "c>0 且下影線≥0.2%", when: (s) => c(s) > 0 && dn(s) >= 0.2, text: "盤中一度掉到 {低}，又慢慢爬回 {收}。" },
+    { id: 16, slot: '價', kind: 'price', cond: "c>0 且段內有高低差、振幅≤0.6%", when: (s) => c(s) > 0 && s.high > s.low && rng(s) <= 0.6, text: "這段在 {低}–{高} 之間小幅震盪，收在偏高的 {收}。" },
+    { id: 17, slot: '盤', kind: 'flow', cond: "外盤≤40 且 c≥-0.1", when: (s) => o(s) <= 40 && c(s) >= -0.1, text: "賣單一直往下敲，外盤只有 {外盤}%，價格卻沒跌下去，收 {收}（{漲跌}）。" },
+    { id: 18, slot: '盤', kind: 'book', cond: "委買>委賣×2.2 且 c≥-0.2", when: (s) => s.bid_depth_lots > s.ask_depth_lots * 2.2 && c(s) >= -0.2, text: "下面委買堆了 {委買} 張，上面只掛 {委賣} 張，賣單丟下來都有人接。" },
+    { id: 19, slot: '價', kind: 'price', cond: "下影線≥0.3% 且 c≥0", when: (s) => dn(s) >= 0.3 && c(s) >= 0, text: "盤中殺到 {低} 就下不去，收在 {收}，留了一段下影線。" },
+    { id: 20, slot: '盤', kind: 'flow', cond: "外盤≤40 且量比≥1.1 且 ｜c｜<0.3", when: (s) => o(s) <= 40 && v(s) >= 1.1 && Math.abs(c(s)) < 0.3, text: "量放大到量比 {量比}，成交多在內盤，價格卻卡在 {收} 附近。" },
+    { id: 21, slot: '盤', kind: 'flow', cond: "外盤≤45 且段內有高低差、振幅≤0.5%", when: (s) => o(s) <= 45 && s.high > s.low && rng(s) <= 0.5, text: "價格卡在 {低}–{高} 之間，賣單一筆筆丟進來，盤面沒什麼反應。" },
+    { id: 22, slot: '價', kind: 'price', cond: "｜c｜<0.2", when: (s) => Math.abs(c(s)) < 0.2, text: "盤面卡住了，{開} 到 {收} 幾乎沒動（{漲跌}）。" },
+    { id: 23, slot: '盤', kind: 'flow', cond: "量比≤0.7", when: (s) => v(s) <= 0.7, text: "沒什麼量（量比 {量比}），買賣兩邊都不太出手。" },
+    { id: 24, slot: '價', kind: 'price', cond: "段內有高低差、振幅≤0.5% 且 ｜c｜<0.3", when: (s) => s.high > s.low && rng(s) <= 0.5 && Math.abs(c(s)) < 0.3, text: "整段在 {低}–{高} 之間來回，拉不上去，也殺不下來。" },
+    { id: 25, slot: '盤', kind: 'flow', cond: "外盤 45–55", when: (s) => o(s) >= 45 && o(s) <= 55, text: "外盤 {外盤}%，買賣兩邊差不多。" },
+    { id: 26, slot: '價', kind: 'price', cond: "收盤距昨收 0.3% 內", when: (s, p, d) => Math.abs(s.close / d.prev - 1) * 100 < 0.3, text: "價格在平盤 {昨收} 附近來回，收 {收}。" },
+    { id: 27, slot: '價', kind: 'price', cond: "｜c｜<0.3 且上下影線都≥0.2%", when: (s) => Math.abs(c(s)) < 0.3 && up(s) >= 0.2 && dn(s) >= 0.2, text: "上去碰到 {高} 被壓回，下來碰到 {低} 又彈起來，收 {收}。" },
+    { id: 28, slot: '盤', kind: 'flow', cond: "外盤≥60 且 c≤0.1", when: (s) => o(s) >= 60 && c(s) <= 0.1, text: "外盤有 {外盤}%，買單一直往上掃，價格卻沒漲上去，收 {收}（{漲跌}）。" },
+    { id: 29, slot: '盤', kind: 'book', cond: "委賣>委買×2.2 且 c≤0.2", when: (s) => s.ask_depth_lots > s.bid_depth_lots * 2.2 && c(s) <= 0.2, text: "上面委賣 {委賣} 張壓著，委買只有 {委買} 張，價格往上頂了幾次都卡住。" },
+    { id: 30, slot: '價', kind: 'price', cond: "上影線≥0.3% 且 c≤0", when: (s) => up(s) >= 0.3 && c(s) <= 0, text: "盤中衝到 {高} 沒站住，又滑回 {收}，留了一段上影線。" },
+    { id: 31, slot: '價', kind: 'price', cond: "段高高過開盤、出現在前三分之一，且 c<0", when: (s) => { const k = s.minute_closes.indexOf(Math.max(...s.minute_closes)); return s.high > s.open && k < s.minutes / 3 && c(s) < 0; }, text: "這段先往上，之後一路走低，{開} 收到 {收}。" },
+    { id: 32, slot: '盤', kind: 'flow', cond: "外盤≥60 且量比≥1.1 且 ｜c｜≤0.2", when: (s) => o(s) >= 60 && v(s) >= 1.1 && Math.abs(c(s)) <= 0.2, text: "量放大（量比 {量比}）、外盤偏多，價格卻原地踏步。" },
+    { id: 33, slot: '價', kind: 'price', cond: "-0.6<c≤-0.15 且量比≤1.0", when: (s) => c(s) > -0.6 && c(s) <= -0.15 && v(s) <= 1.0, text: "量沒放大（量比 {量比}），價格慢慢往下滑，{開} 到 {收}。" },
+    { id: 34, slot: '盤', kind: 'flow', cond: "c<0 且外盤 35–50", when: (s) => c(s) < 0 && o(s) >= 35 && o(s) <= 50, text: "賣單比買單多一些（外盤 {外盤}%），價格小跌 {漲跌}。" },
+    { id: 35, slot: '價', kind: 'price', cond: "前一段漲≥0.3% 且這段跌", when: (s, p) => p && c(p) >= 0.3 && c(s) < 0, text: "前一段的漲勢停下來，這段拉回 {漲跌} 到 {收}。" },
+    { id: 36, slot: '價', kind: 'price', cond: "-0.6<c<-0.1", when: (s) => c(s) > -0.6 && c(s) < -0.1, text: "價格緩緩走低，跌得不多，收 {收}（{漲跌}）。" },
+    { id: 37, slot: '價', kind: 'price', cond: "由紅翻黑（前一段收高於昨收、這段收低於昨收）", when: (s, p, d) => s.open > d.prev && s.close < d.prev, text: "價格翻黑，從 {開} 跌回平盤下方的 {收}。" },
+    { id: 38, slot: '價', kind: 'price', cond: "c≤-1.2", when: (s) => c(s) <= -1.2, text: "賣壓一口氣出來，價格往下殺，{開} 跌到 {收}（{漲跌}）。" },
+    { id: 39, slot: '盤', kind: 'flow', cond: "c≤-0.4 且外盤≤35", when: (s) => c(s) <= -0.4 && o(s) <= 35, text: "賣單一直往下砸，外盤只剩 {外盤}%，收 {收}。" },
+    { id: 40, slot: '盤', kind: 'flow', cond: "c≤-0.4 且量比≥1.3", when: (s) => c(s) <= -0.4 && v(s) >= 1.3, text: "量一放大價格就往下掉，這段 {量} 張、量比 {量比}。" },
+    { id: 41, slot: '價', kind: 'price', cond: "收盤跌破今天低點", when: (s, p, d) => s.close < d.lo, text: "{收} 跌破今天的低點，這段 {漲跌}。" },
+    { id: 42, slot: '盤', kind: 'book', cond: "c≤-0.3 且委買<委賣×0.7", when: (s) => c(s) <= -0.3 && s.bid_depth_lots < s.ask_depth_lots * 0.7, text: "下面委買只剩 {委買} 張，賣單敲下去一路沒遇到擋。" },
+    { id: 43, slot: '價', kind: 'price', cond: "c≤-0.8 且收在段低附近", when: (s) => c(s) <= -0.8 && nearLo(s), text: "整段往下跳水，最低 {低}，收在接近最低的 {收}。" },
+    ];
+  })();
+  const VISIBLE_KEYS = ['index', 'start', 'end', 'minutes', 'open', 'high', 'low', 'close', 'change_pct', 'volume_lots', 'volume_per_min', 'volume_ratio',
+    'outer_lots', 'inner_lots', 'outer_pct', 'rolling_outer_pct', 'cumulative_outer_pct', 'bid_depth_lots', 'ask_depth_lots', 'market_pct', 'sector_pct', 'vwap', 'minute_closes'];
+  // 加權隨機：每句權重起始 1；被選中後乘 0.4（下限 0.1）；每段開始時所有句子往 1 回復 30%。
+  // 剛用過的句子下一段權重約 0.58、兩段後 0.71、三段後 0.79——會連用，但比新鮮句少。
+  const W_DECAY = 0.4, W_FLOOR = 0.1, W_RECOVER = 0.3;
+  const segCls = (chg) => (Math.abs(chg) < 0.05 ? 'flat' : chg > 0 ? 'up' : 'down');
+  function defaultL1(s) {
+    const chg = s.change_pct; let a;
+    if (chg >= 1.2) a = '買盤衝了進來，價格被一路往上推';
+    else if (chg >= 0.4) a = '價格緩緩墊高，買方佔上風';
+    else if (chg <= -1.2) a = '賣壓湧現，價格被一路往下打';
+    else if (chg <= -0.4) a = '價格緩緩走低，賣方佔上風';
+    else a = '盤面僵持，價格幾乎沒動';
+    return `${a}，從 ${px(s.open)} 走到 ${px(s.close)}（${pct(chg)}），這段最高 ${px(s.high)}、最低 ${px(s.low)}。`;
+  }
+  function volPhrase(r) {
+    if (r >= 1.05) return `量放大了（量比 ${r.toFixed(2)}）`;
+    if (r <= 0.65) return `量縮得很安靜（量比 ${r.toFixed(2)}）`;
+    return `量跟平常差不多（量比 ${r.toFixed(2)}）`;
+  }
+  function defaultL2(s) {
+    const outer = Math.round(s.outer_pct); let b;
+    if (outer >= 68) b = `主動買單一筆接一筆，外盤 ${outer}%`;
+    else if (outer <= 32) b = `主動賣單不斷往下敲，外盤只剩 ${outer}%`;
+    else b = `買賣拉鋸，外盤 ${outer}%`;
+    return `${b}，近三段 ${Math.round(s.rolling_outer_pct)}%。這段成交 ${n0(s.volume_lots)} 張，${volPhrase(s.volume_ratio)}。`;
+  }
+  function defaultBook(s) {
+    const bid = s.bid_depth_lots, ask = s.ask_depth_lots;
+    if (ask > bid * 2.2) return `上方掛賣堆得很高，委賣 ${n0(ask)} 張壓著，委買只有 ${n0(bid)} 張。`;
+    if (bid > ask * 2.2) return `下方掛買堆得很高，委買 ${n0(bid)} 張撐著，委賣只有 ${n0(ask)} 張。`;
+    return `委買 ${n0(bid)} 張、委賣 ${n0(ask)} 張。`;
+  }
+  const marketTail = (s) => `大盤 ${pct(s.market_pct)}、類股 ${pct(s.sector_pct)}，今天均價 ${s.vwap.toFixed(s.vwap < 50 ? 2 : 1)}。`;
+  function fillT(text, s, d) {
+    const map = { '開': px(s.open), '高': px(s.high), '低': px(s.low), '收': px(s.close), '昨收': px(d.prev), '漲跌': pct(s.change_pct),
+      '外盤': String(Math.round(s.outer_pct)), '量': n0(s.volume_lots), '量比': s.volume_ratio.toFixed(2), '委買': n0(s.bid_depth_lots), '委賣': n0(s.ask_depth_lots) };
+    return text.replace(/\{([^}]+)\}/g, (m, k) => (k in map ? map[k] : m));
+  }
+  class Narrator {
+    constructor(session) {
+      this.rand = mulberry32(((session.seed || 1) ^ 0x5EED1234) >>> 0);
+      this.prev = null; this.hi = session.open; this.lo = session.open; this.prevClose = session.prev_close;
+      this.w = {}; this.used = {}; this.log = []; this.lastSeen = null;
+    }
+    pick(slot, list) {
+      const ids = list.map((t) => t.id);
+      if (!list.length) { this.log.push({ slot, candidates: [], pick: null }); return null; }
+      const ws = list.map((t) => this.w[t.id] ?? 1), tot = ws.reduce((a, b) => a + b, 0);
+      let x = this.rand() * tot, k = 0;
+      for (; k < list.length - 1; k++) { x -= ws[k]; if (x <= 0) break; }
+      const t = list[k];
+      this.log.push({ slot, candidates: ids, pick: t.id });
+      this.used[t.id] = (this.used[t.id] || 0) + 1;
+      return t;
+    }
+    lines(raw) {
+      const s = {}; for (const k of VISIBLE_KEYS) if (k in raw) s[k] = raw[k];   // 隱藏欄位不進敘述器
+      this.lastSeen = s;
+      const d = { hi: this.hi, lo: this.lo, prev: this.prevClose }, p = this.prev;
+      for (const id in this.w) this.w[id] += (1 - this.w[id]) * W_RECOVER;
+      const fired = NARRATION_TEMPLATES.filter((t) => t.when(s, p, d));
+      const tp = this.pick('price', fired.filter((t) => t.kind === 'price'));
+      const tf = this.pick('flow', fired.filter((t) => t.kind === 'flow'));
+      const tb = this.pick('book', fired.filter((t) => t.kind === 'book'));
+      for (const t of [tp, tf, tb]) if (t) this.w[t.id] = Math.max(W_FLOOR, (this.w[t.id] ?? 1) * W_DECAY);
+      // 第一行：價格
+      let l1;
+      if (tp) {
+        const miss = [];
+        if (!tp.text.includes('{漲跌}')) miss.push(`這段 ${pct(s.change_pct)}`);
+        if (!tp.text.includes('{收}')) miss.push(`收 ${px(s.close)}`);
+        if (!tp.text.includes('{高}')) miss.push(`最高 ${px(s.high)}`);
+        if (!tp.text.includes('{低}')) miss.push(`最低 ${px(s.low)}`);
+        l1 = fillT(tp.text, s, d) + (miss.length ? miss.join('，') + '。' : '');
+      } else l1 = defaultL1(s);
+      // 第二行：外盤與量
+      let l2;
+      if (tf) {
+        let t = fillT(tf.text, s, d);
+        t += tf.text.includes('{外盤}') ? `近三段外盤 ${Math.round(s.rolling_outer_pct)}%。` : `外盤 ${Math.round(s.outer_pct)}%，近三段 ${Math.round(s.rolling_outer_pct)}%。`;
+        if (!tf.text.includes('{量}')) t += `這段成交 ${n0(s.volume_lots)} 張` + (tf.text.includes('{量比}') ? '。' : `，量比 ${s.volume_ratio.toFixed(2)}。`);
+        else if (!tf.text.includes('{量比}')) t += `量比 ${s.volume_ratio.toFixed(2)}。`;
+        l2 = t;
+      } else l2 = defaultL2(s);
+      // 第三行：委買委賣＋大盤
+      let l3;
+      if (tb) {
+        let t = fillT(tb.text, s, d);
+        if (!tb.text.includes('{委買}')) t += `委買 ${n0(s.bid_depth_lots)} 張。`;
+        if (!tb.text.includes('{委賣}')) t += `委賣 ${n0(s.ask_depth_lots)} 張。`;
+        l3 = t + marketTail(s);
+      } else l3 = defaultBook(s) + marketTail(s);
+      this.prev = s; this.hi = Math.max(this.hi, s.high); this.lo = Math.min(this.lo, s.low);
+      return [L(`${s.start}–${s.end} ${l1}`, segCls(s.change_pct)), L(l2), L(l3, 'sys')];
+    }
+  }
+  function pregameLines(p) {
+    const y = p.yesterday, fd = p.five_day_move_pct;
+    return [
+      L('你站在開盤前的盤口。', 'time'),
+      L(`昨收 ${px(p.prev_close)}。昨天開 ${px(y.open)}、高 ${px(y.high)}、低 ${px(y.low)}，成交 ${n0(y.volume_lots)} 張。`),
+      L(`這檔近五日 ${fd >= 0 ? '+' : ''}${fd.toFixed(1)}%，5 日線 ${px(p.ma5)}、10 日線 ${px(p.ma10)}、20 日線 ${px(p.ma20)}，KD ${p.kd_k.toFixed(1)}／${p.kd_d.toFixed(1)}。`),
+      L(`漲停 ${px(p.limit_up)}、跌停 ${px(p.limit_down)}，一檔 ${p.tick} 元（價位跨級距時跳動跟著換）。`, 'sys'),
+    ];
+  }
+  function openLines(o, prev) {
+    const chg = (o / prev - 1) * 100;
+    return [L('09:00，鐘響了。', 'time'), L(`開出 ${px(o)}（${pct(chg)}）。`, chg > 0 ? 'up' : chg < 0 ? 'down' : 'flat')];
+  }
+  const promptLine = (t, th) => L(`${t}，你要做什麼？（一次超過 ${th} 張會滑價）`, 'sys');
+
+  // ================= 規則（對照 engine.py） =================
+  const FEE_RATE = 0.001425 * 0.28, TAX_RATE = 0.0015, QUOTA = 5000000, DAILY_LOSS = 80000;
+  const SLIP_MIN = 5, RISK_BUDGET = 20000;   // 滑價門檻下限；紀律分的單場風險預算＝每日虧損上限的 1/4
+  const FAST_PCT = 1.0, FF_MAX = 4, TICKS_MAX = 50, DEF_STOP = 6, DEF_TGT = 8;
+  const PRE_KEYS = ['prev_close', 'limit_up', 'limit_down', 'tick', 'ma5', 'ma10', 'ma20', 'kd_k', 'kd_d', 'five_day_move_pct', 'yesterday',
+    'session_sha256', 'version', 'generator_version', 'hash_format'];
+  const SEG_KEYS = ['start', 'end', 'open', 'high', 'low', 'close', 'change_pct', 'volume_lots', 'volume_ratio', 'vwap', 'outer_pct',
+    'rolling_outer_pct', 'bid_depth_lots', 'ask_depth_lots', 'market_pct', 'sector_pct'];
+  const TRIAL_KEYS = ['trial_price_1325', 'trial_price_1328', 'trial_bid_lots', 'trial_ask_lots'];
+  const ALIAS = { 攻擊: '主動攻擊', 主動攻擊: '主動攻擊', 倒貨: '主動倒貨', 主動倒貨: '主動倒貨', 出貨: '出貨', 吸籌: '吸籌',
+    多了結: '多方獲利了結', 多方了結: '多方獲利了結', 多方獲利了結: '多方獲利了結', 空了結: '空方獲利了結', 空方了結: '空方獲利了結',
+    空方獲利了結: '空方獲利了結', 回補: '空單回補', 空單回補: '空單回補', 拉鋸: '拉鋸', 不確定: '不確定', '?': '不確定' };
+
+  const FW = { '０': '0', '１': '1', '２': '2', '３': '3', '４': '4', '５': '5', '６': '6', '７': '7', '８': '8', '９': '9', '．': '.', '　': ' ' };
+  function parseCommand(text) {
+    let t = String(text || '').replace(/[０-９．　]/g, (c) => FW[c]).trim().toLowerCase().replace(/\s+/g, ' ');
+    if (!t) return null;
+    const NUM = '(\\d+(?:\\.\\d+)?)';
+    const m = (re) => t.match(new RegExp('^(?:' + re + ')$'));
+    const inList = (arr) => arr.includes(t);
+    if (inList(['help', '說明', '指令', '?', '？', 'h'])) return { kind: 'help' };
+    if (inList(['開盤', '09:00 開盤', 'open', 'start'])) return { kind: 'open' };
+    if (inList(['觀望', '等', 'wait', 'w', '下一段', 'n', '不動', '看戲', '先看'])) return { kind: 'wait' };
+    if (inList(['快轉', 'ff', 'f', '跳過', '快一點'])) return { kind: 'ff' };
+    if (inList(['全平', '清倉', '出場', '全出', '平掉'])) return { kind: 'flat', lots: null };
+    if (inList(['保留', 'keep'])) return { kind: 'keep' };
+    if (inList(['取消', '取消掛單', 'cancel'])) return { kind: 'cancel' };
+    if (inList(['部位', '狀態', 'status', 'st'])) return { kind: 'status' };
+    if (inList(['換一場', '新盤', 'new'])) return { kind: 'newgame' };
+    let r = m('(?:判|判讀)\\s*(\\S+)');
+    if (r) return { kind: 'label', value: r[1] };
+    r = m('(停損|停利|sl|tp)\\s*' + NUM);
+    if (r) {
+      const v = parseFloat(r[2]); const kind = (r[1] === '停損' || r[1] === 'sl') ? 'stop' : 'target';
+      return v < TICKS_MAX ? { kind, mode: 'ticks', value: Math.round(v), raw: v } : { kind, mode: 'price', value: v, raw: v };
+    }
+    r = m('(回補|買回)\\s*(\\d+)?'); if (r) return { kind: 'cover', lots: r[2] ? parseInt(r[2], 10) : null };
+    r = m('(賣出|賣掉)\\s*(\\d+)?'); if (r) return { kind: 'sellout', lots: r[2] ? parseInt(r[2], 10) : null };
+    r = m('(平倉|平)\\s*(\\d+)?'); if (r) return { kind: 'flat', lots: r[2] ? parseInt(r[2], 10) : null };
+    r = m('(做多|做空|買|賣|多|空|b|s)\\s*(\\d+)?(?:\\s*[@ ]\\s*' + NUM + ')?');
+    if (r) {
+      const kind = ['買', 'b', '做多', '多'].includes(r[1]) ? 'buy' : 'sell';
+      return { kind, lots: r[2] ? parseInt(r[2], 10) : 1, price: r[3] ? parseFloat(r[3]) : null };
+    }
+    return { kind: 'unknown', text };
+  }
+
+  function sideCost(price, lots, isSell) {
+    let c = price * 1000 * lots * FEE_RATE;
+    if (isSell) c += price * 1000 * lots * TAX_RATE;
+    return c;
+  }
+  function roundTripCost(entry, exit, lots, short) {
+    const sellPx = short ? entry : exit;
+    return entry * 1000 * lots * FEE_RATE + exit * 1000 * lots * FEE_RATE + sellPx * 1000 * lots * TAX_RATE;
+  }
+  function sourceAnswer(seg) {
+    const s = seg.source_label;
+    if (s === '獲利了結') return seg.change_pct > 0 ? '空方獲利了結' : '多方獲利了結';
+    return s;
+  }
+  const hhmm = (m) => { const t = 540 + m; return String(Math.floor(t / 60)).padStart(2, '0') + ':' + String(t % 60).padStart(2, '0'); };
+
+  class Game {
+    constructor(session) {
+      this.d = session; this.segs = session.segments; this.tick = session.tick; this.narrator = new Narrator(session);
+      this.phase = 'pregame'; this.i = 0; this.price = session.prev_close;
+      this.position = 0; this.avg = 0; this.realized = 0; this.gross = 0; this.costs = 0;
+      this.stop = null; this.target = null; this.pending = null;
+      this.pref = { stop: null, target: null };   // 不預設停損停利（thread/018、019 Koi 決定）：玩家自己設
+      this.labels = {}; this.entries = 0; this.trades = []; this.openTrade = null; this.lastFillPrice = null;
+      this.halted = false; this.ffUnlabelable = new Set(); this.dayHigh = null; this.dayLow = null;
+      this.settlement = null; this.out = [];
+      this.enoughAt = null; this.peakAtEnough = 0; this.reentryAfterEnough = false; this.limitHit = false;
+    }
+    view() {
+      const pre = {}; for (const k of PRE_KEYS) if (k in this.d) pre[k] = this.d[k];
+      const v = {
+        phase: this.phase, time: this.timeStr(), price: this.price, chg_pct: (this.price / this.d.prev_close - 1) * 100,
+        position: this.position, avg: this.avg, stop: this.stop, target: this.target, pending: this.pending,
+        realized: Math.round(this.realized), unrealized: Math.round(this.unrealized(this.price) - this.exitCostEst()),
+        pnl: Math.round(this.realized + this.unrealized(this.price) - this.exitCostEst()), halted: this.halted, pre,
+        segs: this.segs.slice(0, this.i).map((s) => { const o = {}; for (const k of SEG_KEYS) o[k] = s[k]; return o; }),
+      };
+      if (this.phase !== 'pregame') v.open = this.d.open;
+      if (this.phase === 'final' || this.phase === 'settled') { v.trial = {}; for (const k of TRIAL_KEYS) v.trial[k] = this.d[k]; }
+      return v;
+    }
+    cmd(text) {
+      this.out = [];
+      const p = parseCommand(text);
+      if (!p) return this.resp();
+      this.out.push(L('> ' + String(text).trim(), 'me'));
+      const k = p.kind;
+      if (k === 'help') this.out.push(...helpLines());
+      else if (this.phase === 'pregame') { if (k === 'open') this.open(); else this.out.push(L('還沒開盤。按「09:00 開盤」或輸入 開盤。', 'warn')); }
+      else if (this.phase === 'trading') this.tradingCmd(p);
+      else if (this.phase === 'final') this.finalCmd(p);
+      else this.out.push(L('今天已經收盤結算了。按「換一場」開新盤。', 'sys'));
+      return this.resp();
+    }
+    resp() { const r = { lines: this.out, view: this.view() }; if (this.phase === 'settled') r.settlement = this.settlement; return r; }
+    timeStr() {
+      if (this.phase === 'pregame') return '08:59';
+      if (this.phase === 'final') return '13:25';
+      if (this.phase === 'settled') return '13:30';
+      return this.i < this.segs.length ? this.segs[this.i].start : '13:25';
+    }
+    unrealized(p) { return this.position ? (p - this.avg) * this.position * 1000 : 0; }
+    exitCostEst() { return this.position ? sideCost(this.price, Math.abs(this.position), this.position > 0) : 0; }
+    baselineVolume() { return this.i === 0 ? this.d.yesterday.volume_lots / this.segs.length : this.segs[this.i - 1].volume_lots; }
+    // 滑價門檻 T = max(5 張, 前段量 1%)（thread/021）；超過 T 滑 1 檔、超過 3T 滑 2 檔、超過 6T 滑 3 檔
+    threshold() { return Math.max(SLIP_MIN, Math.floor(this.baselineVolume() * 0.01)); }
+    slipTicks(lots) { const T = this.threshold(); return lots > 6 * T ? 3 : lots > 3 * T ? 2 : lots > T ? 1 : 0; }
+    open() {
+      this.phase = 'trading'; this.price = this.d.open; this.dayHigh = this.dayLow = this.price;
+      this.out.push(...openLines(this.price, this.d.prev_close)); this.prompt();
+    }
+    prompt() { if (this.phase === 'trading') this.out.push(promptLine(this.timeStr(), this.threshold())); }
+
+    tradingCmd(p) {
+      const k = p.kind;
+      if (['buy', 'sell', 'cover', 'sellout', 'flat'].includes(k) && this.halted) {
+        this.out.push(L('今天虧損已到上限，強制收工，不能再下單。輸入 等 看完收盤。', 'warn')); return;
+      }
+      let acted = false;
+      if (k === 'buy' || k === 'sell') {
+        const side = k === 'buy' ? 1 : -1;
+        if (p.lots <= 0) { this.out.push(L('張數要大於 0。', 'warn')); return; }
+        if (p.price === null || Math.abs(p.price - this.price) < 1e-9) acted = this.market(side, p.lots);
+        else acted = this.placePending(side, p.lots, p.price);
+      } else if (k === 'cover') {
+        if (this.position >= 0) this.out.push(L('你手上沒有空單可以回補。', 'warn'));
+        else acted = this.market(1, Math.min(p.lots || -this.position, -this.position));
+      } else if (k === 'sellout') {
+        if (this.position <= 0) this.out.push(L('你手上沒有多單可以賣出。', 'warn'));
+        else acted = this.market(-1, Math.min(p.lots || this.position, this.position));
+      } else if (k === 'flat') {
+        if (!this.position) this.out.push(L('你現在空手，沒有部位要平。', 'warn'));
+        else acted = this.market(this.position > 0 ? -1 : 1, Math.min(p.lots || Math.abs(this.position), Math.abs(this.position)));
+      } else if (k === 'stop' || k === 'target') this.setExit(k, p.mode, p.value, p.raw);
+      else if (k === 'cancel') {
+        this.pending = null; this.stop = this.target = null;
+        this.pref = { stop: null, target: null };
+        this.out.push(L('掛單取消，停損停利拿掉。之後進場不會自動掛停損停利。', 'sys'));
+      } else if (k === 'label') this.label(p.value);
+      else if (k === 'status') this.out.push(...this.statusLines());
+      else if (k === 'wait') this.advance(false);
+      else if (k === 'ff') this.advance(true);
+      else if (k === 'keep') this.out.push(L('保留是 13:25 的選項；現在要等請輸入 等。', 'warn'));
+      else if (k === 'open') this.out.push(L('已經開盤了。', 'sys'));
+      else this.out.push(L('聽不懂這個指令。可以打：買3、賣2、回補、平倉、等、快轉、停損3、停利5；打 說明 看全部。', 'warn'));
+      if (acted) this.advance(false);
+    }
+    clampOpposite(side, lots) {
+      if (this.position && (this.position > 0) !== (side > 0) && lots > Math.abs(this.position)) {
+        this.out.push(L(`你手上只有 ${Math.abs(this.position)} 張，多出來的 ${lots - Math.abs(this.position)} 張不會反手開新倉；要反手下一段再下單。`, 'sys'));
+        return Math.abs(this.position);
+      }
+      return lots;
+    }
+    market(side, lots) {
+      lots = this.clampOpposite(side, lots);
+      if (Math.abs(this.position + side * lots) * this.price * 1000 > QUOTA) {
+        this.out.push(L(`超過當沖額度 ${n0(QUOTA)} 元，部位最多 ${Math.floor(QUOTA / (this.price * 1000))} 張。`, 'warn')); return false;
+      }
+      const st = this.slipTicks(lots);
+      this.fill(side, lots, Math.min(this.d.limit_up, Math.max(this.d.limit_down, addTicks(this.price, side * st))), '市價');
+      if (st) this.out.push(L(`一次 ${lots} 張超過門檻，滑了 ${st} 檔。`, 'warn'));
+      return true;
+    }
+    placePending(side, lots, price) {
+      if (!onGrid(price)) { this.out.push(L(`價位要對齊跳動（${px(price)} 這個價位一檔 ${tickOf(price)} 元）。`, 'warn')); return false; }
+      const below = price < this.price;
+      let type, how;
+      if (side === 1) { type = below ? 'limit' : 'trigger'; how = below ? `跌到 ${px(price)} 以下買進（要穿過一檔才成交）` : `漲到 ${px(price)} 追買`; }
+      else { type = !below ? 'limit' : 'trigger'; how = !below ? `漲到 ${px(price)} 以上賣出（要穿過一檔才成交）` : `跌破 ${px(price)} 追賣`; }
+      this.pending = { side, lots, price, type };
+      this.out.push(L(`你掛了單：${lots} 張，${how}。這段沒成交就失效。`, 'sys'));
+      return true;
+    }
+    exitPrice(kind, mode, value, base, dir) {
+      if (mode === 'price') return value;
+      return addTicks(base, (kind === 'stop' ? -1 : 1) * dir * value);
+    }
+    snap(x) { return snapPrice(x); }
+    applyExits(cur) {
+      const d = this.position > 0 ? 1 : -1;
+      for (const kind of ['stop', 'target']) {
+        if (!this.pref[kind]) { this[kind] = null; continue; }
+        const [mode, v] = this.pref[kind];
+        const price = this.snap(this.exitPrice(kind, mode, v, this.avg, d));
+        const bad = (kind === 'stop' && (price - cur) * d >= 0) || (kind === 'target' && (price - cur) * d <= 0);
+        if (bad) { this[kind] = null; this.out.push(L(`${kind === 'stop' ? '停損' : '停利'} ${px(price)} 在現價錯邊，這次沒有設定。`, 'warn')); continue; }
+        this[kind] = price;
+      }
+    }
+    setExit(kind, mode, value, raw) {
+      // 小數字當檔數；但低價股打接近股價的數字（例：股價 35 打 停損34.5）是價位
+      if (mode === 'ticks' && raw !== undefined && raw >= this.price * 0.5) { mode = 'price'; value = raw; }
+      const name = kind === 'stop' ? '停損' : '停利';
+      if (!this.position) {
+        this.pref[kind] = [mode, value];
+        this.out.push(L(`${name}先掛著（${mode === 'price' ? px(value) : '離成本 ' + value + ' 檔'}），進場後自動套用。`, 'sys')); return;
+      }
+      const d = this.position > 0 ? 1 : -1;
+      const price = this.snap(this.exitPrice(kind, mode, value, this.avg, d));
+      const cur = this.price;
+      if ((kind === 'stop' && (price - cur) * d >= 0) || (kind === 'target' && (price - cur) * d <= 0)) {
+        this.out.push(L(`${name} ${px(price)} 在現價 ${px(cur)} 的錯邊，會立刻觸發，沒有設定。`, 'warn')); return;
+      }
+      this.pref[kind] = [mode, value]; this[kind] = price;
+      if (kind === 'stop' && this.openTrade) { if (!this.openTrade.stopAtEntry) this.openTrade.stopLater = true; this.noteRisk(); }
+      this.out.push(L(`${name}改到 ${px(price)}，涵蓋全部 ${Math.abs(this.position)} 張，加碼也一起涵蓋。`, 'sys'));
+    }
+    label(value) {
+      const src = ALIAS[value];
+      if (!src) { this.out.push(L('判讀可填：攻擊、倒貨、出貨、吸籌、多了結、空了結、回補、拉鋸、不確定。', 'warn')); return; }
+      if (this.i === 0) { this.out.push(L('還沒有上一段可以判讀。', 'warn')); return; }
+      const j = this.i - 1; this.labels[j] = src;
+      this.out.push(L(`記下：你認為 ${this.segs[j].start} 那段是「${src}」。結算才對答案。`, 'sys'));
+    }
+    fill(side, lots, price, why) {
+      this.lastFillPrice = price;
+      let remaining = lots;
+      if (this.position && (this.position > 0) !== (side > 0)) {
+        const n = Math.min(remaining, Math.abs(this.position)), d = this.position > 0 ? 1 : -1;
+        const g = (price - this.avg) * d * n * 1000;
+        this.gross += g; this.realized += g; this.charge(price, n, side < 0);
+        this.openTrade.exitValue += price * n; this.openTrade.closed += n; this.openTrade.gross += g;
+        this.position += side * n;
+        this.out.push(L(`${why}成交：${side > 0 ? '回補' : '賣出'} ${n} 張 @ ${px(price)}，這筆價差 ${money(g)} 元。`, 'fill'));
+        remaining -= n;
+        if (this.position === 0) {
+          this.closeTrade(); this.stop = this.target = null;
+          // 價位式停損停利只對這一筆有效；檔數式的保留到下一筆
+          if (this.pref.stop && this.pref.stop[0] === 'price') this.pref.stop = null;
+          if (this.pref.target && this.pref.target[0] === 'price') this.pref.target = null;
+        }
+      }
+      if (remaining) {
+        if (this.position === 0) {
+          this.avg = price;
+          this.openTrade = { side, entryValue: 0, opened: 0, exitValue: 0, closed: 0, gross: 0, cost: 0, stopAtEntry: false, stopLater: false, maxRisk: 0 };
+          if (this.enoughAt !== null) this.reentryAfterEnough = true;
+        } else this.avg = (this.avg * Math.abs(this.position) + price * remaining) / (Math.abs(this.position) + remaining);
+        this.openTrade.entryValue += price * remaining; this.openTrade.opened += remaining;
+        this.charge(price, remaining, side < 0);
+        const fromFlat = this.position === 0;
+        this.position += side * remaining; this.entries += 1;
+        this.out.push(L(`${why}成交：${side > 0 ? '買進' : '放空'} ${remaining} 張 @ ${px(price)}。`, 'fill'));
+        this.applyExits(price);
+        if (fromFlat) this.openTrade.stopAtEntry = this.stop !== null;
+        this.noteRisk();
+        const n = Math.abs(this.position);
+        if (this.stop !== null && this.target !== null) this.out.push(L(`停損 ${px(this.stop)}、停利 ${px(this.target)}，涵蓋全部 ${n} 張。`, 'sys'));
+        else if (this.stop !== null) this.out.push(L(`停損 ${px(this.stop)}，涵蓋全部 ${n} 張；沒設停利。`, 'sys'));
+        else if (fromFlat) this.out.push(L(`${this.target !== null ? `停利 ${px(this.target)}；` : ''}未設停損${this.target === null ? '、停利' : ''}，盤中不會自動出場。要設可打 停損3（離成本幾檔）或 停損 加價位。`, 'warn'));
+      }
+    }
+    charge(price, lots, isSell) {
+      const c = sideCost(price, lots, isSell);
+      this.costs += c; this.realized -= c;
+      if (this.openTrade) this.openTrade.cost += c;
+    }
+    closeTrade() {
+      const t = this.openTrade, entry = t.entryValue / t.opened, exit = t.exitValue / t.closed;
+      this.trades.push({ side: t.side > 0 ? '多' : '空', lots: t.opened, entry, exit, net: t.gross - t.cost, thin: Math.abs(exit - entry) < t.cost / (t.closed * 1000),
+        stop_at_entry: t.stopAtEntry, stop_later: t.stopLater, naked: !t.stopAtEntry && !t.stopLater, max_risk: Math.round(t.maxRisk) });
+      this.openTrade = null;
+      if (this.enoughAt === null && this.realized - this.costs >= RISK_BUDGET) { this.enoughAt = this.trades.length; this.peakAtEnough = this.realized - this.costs; }
+    }
+    // 停損打到時這筆最多虧多少（含已加碼的張數），取持有期間最大值
+    noteRisk() {
+      if (!this.openTrade || this.stop === null || !this.position) return;
+      const r = Math.abs(this.avg - this.stop) * Math.abs(this.position) * 1000;
+      this.openTrade.maxRisk = Math.max(this.openTrade.maxRisk, r);
+    }
+    advance(ff) {
+      let steps = 0;
+      for (;;) {
+        const seg = this.segs[this.i];
+        let reasons = this.runSegment(seg, ff);
+        this.i += 1; this.price = seg.close; steps += 1;
+        this.out.push(...this.narrator.lines(seg));
+        this.checkLossLimit();
+        if (this.i >= this.segs.length) { this.toFinal(); return; }
+        if (!ff) break;
+        reasons = reasons.concat(this.nearExit(seg.close));
+        if (reasons.length || steps >= FF_MAX) {
+          this.out.push(L(`▶ 快轉停在這裡：${reasons.length ? reasons.join('、') : '已快轉 ' + FF_MAX + ' 段'}。`, 'warn')); break;
+        }
+        this.ffUnlabelable.add(this.i - 1);
+      }
+      if (this.pending && !ff) { this.out.push(L('你的掛單這段沒成交，已失效。', 'sys')); this.pending = null; }
+      else if (this.pending) { this.out.push(L('掛單仍未成交，快轉結束後失效。', 'sys')); this.pending = null; }
+      this.prompt();
+    }
+    eventReasons(seg) {
+      const r = [], prev = this.segs.slice(Math.max(0, this.i - 3), this.i);
+      if (Math.abs(seg.change_pct) >= FAST_PCT) r.push(`這段${seg.change_pct > 0 ? '急漲' : '急跌'} ${pct(seg.change_pct)}`);
+      if (prev.length) {
+        const avg = prev.reduce((a, s) => a + s.volume_lots, 0) / prev.length;
+        if (seg.volume_lots >= avg * 1.5) r.push(`量突然放大到前幾段的 ${(seg.volume_lots / avg).toFixed(1)} 倍`);
+      }
+      if (seg.outer_pct >= 70) r.push(`外盤衝到 ${Math.round(seg.outer_pct)}%`);
+      else if (seg.outer_pct <= 30) r.push(`外盤掉到 ${Math.round(seg.outer_pct)}%`);
+      if (this.dayHigh !== null && seg.close > this.dayHigh) r.push(`收在今天新高 ${px(seg.close)}`);
+      if (this.dayLow !== null && seg.close < this.dayLow) r.push(`收在今天新低 ${px(seg.close)}`);
+      return r;
+    }
+    nearExit(p) {
+      const r = [];
+      if (this.stop !== null && p >= addTicks(this.stop, -2) && p <= addTicks(this.stop, 2)) r.push(`離你的停損 ${px(this.stop)} 只剩兩檔內`);
+      if (this.target !== null && p >= addTicks(this.target, -2) && p <= addTicks(this.target, 2)) r.push(`離你的停利 ${px(this.target)} 只剩兩檔內`);
+      return r;
+    }
+    runSegment(seg, ff) {
+      const fast = Math.abs(seg.change_pct) >= FAST_PCT;
+      let fills = 0;
+      const startMin = this.i * 15;
+      seg.minute_closes.forEach((p, mi) => {
+        const when = hhmm(startMin + mi + 1);
+        const pd = this.pending;
+        if (pd) {
+          let hit = false, fp = null;
+          if (pd.type === 'limit') {
+            if (pd.side > 0 && p <= addTicks(pd.price, -1)) { hit = true; fp = pd.price; }
+            else if (pd.side < 0 && p >= addTicks(pd.price, 1)) { hit = true; fp = pd.price; }
+          } else if (pd.side > 0 && p >= pd.price) { hit = true; fp = Math.max(fast ? addTicks(pd.price, 1) : pd.price, p); }
+          else if (pd.side < 0 && p <= pd.price) { hit = true; fp = Math.min(fast ? addTicks(pd.price, -1) : pd.price, p); }
+          if (hit) {
+            pd.lots = this.clampOpposite(pd.side, pd.lots);
+            if (Math.abs(this.position + pd.side * pd.lots) * fp * 1000 > QUOTA) this.out.push(L(`${when} 掛單觸價，但會超過當沖額度，取消。`, 'warn'));
+            else {
+              this.fill(pd.side, pd.lots, fp, `${when} 掛單`);
+              if (fast && pd.type === 'trigger') this.out.push(L('急速段，追價單滑了一檔。', 'warn'));
+              fills += 1;
+            }
+            this.pending = null;
+            return;
+          }
+        }
+        if (this.position && (this.stop !== null || this.target !== null)) {
+          const d = this.position > 0 ? 1 : -1;
+          const hitS = this.stop !== null && (p - this.stop) * d <= 0;
+          const hitT = this.target !== null && (p - this.target) * d >= 0;
+          if (hitS) {
+            let fp = fast ? addTicks(this.stop, -d) : this.stop;
+            fp = d > 0 ? Math.min(fp, p) : Math.max(fp, p);
+            this.fill(-d, Math.abs(this.position), fp, `${when} 停損`);
+            if (fast) this.out.push(L('急速段，停損滑了一檔。', 'warn'));
+            fills += 1;
+          } else if (hitT) { this.fill(-d, Math.abs(this.position), this.target, `${when} 停利`); fills += 1; }
+        }
+      });
+      const reasons = ff ? this.eventReasons(seg) : [];
+      if (fills) reasons.unshift(this.position ? '你的單成交了' : '你的部位出場了');
+      this.dayHigh = Math.max(this.dayHigh, seg.high); this.dayLow = Math.min(this.dayLow, seg.low);
+      return reasons;
+    }
+    checkLossLimit() {
+      if (this.halted) return;
+      if (this.realized + this.unrealized(this.price) <= -DAILY_LOSS) {
+        this.limitHit = true;
+        if (this.position) { this.out.push(L('虧損到當日上限，系統強制平倉。', 'warn')); this.fill(this.position > 0 ? -1 : 1, Math.abs(this.position), this.price, '強制'); }
+        this.halted = true; this.pending = null;
+        this.out.push(L(`今天先收工：上限 ${n0(DAILY_LOSS)} 元守住了，沒有再往下虧。可以輸入 等 看完收盤。`, 'warn'));
+      }
+    }
+    toFinal() {
+      const d = this.d; this.phase = 'final';
+      this.out.push(L('══════ 13:25 收盤前 ══════', 'time'));
+      this.out.push(L(`最後一筆連續交易 ${px(this.price)}。13:25 試撮 ${px(d.trial_price_1325)}，13:28 試撮 ${px(d.trial_price_1328)}；試撮委買 ${n0(d.trial_bid_lots)} 張、委賣 ${n0(d.trial_ask_lots)} 張。`));
+      if (this.position) this.out.push(L(`你手上${this.position > 0 ? '多' : '空'} ${Math.abs(this.position)} 張。全部平倉（現在以 ${px(this.price)} 出場）、打數字部分平倉、或保留進 13:30 競價（停損停利失效）。`, 'sys'));
+      else this.out.push(L('你空手，13:25 不能新開倉。按「看結算」。', 'sys'));
+      this.stop = this.target = null; this.pending = null;
+    }
+    finalCmd(p) {
+      const k = p.kind;
+      if (!this.position && ['flat', 'cover', 'sellout', 'keep', 'wait', 'ff'].includes(k)) { this.settle(); return; }
+      if ((k === 'buy' || k === 'sell') && !this.position) { this.out.push(L('13:25 之後空手不能新開倉。', 'warn')); return; }
+      if (['flat', 'cover', 'sellout', 'buy', 'sell'].includes(k) && this.position) {
+        const d = this.position > 0 ? 1 : -1;
+        if ((k === 'cover' && d > 0) || (k === 'sellout' && d < 0) || (k === 'buy' && d > 0) || (k === 'sell' && d < 0)) { this.out.push(L('13:25 只能減少部位，不能加碼。', 'warn')); return; }
+        const n = Math.min(p.lots || Math.abs(this.position), Math.abs(this.position));
+        this.fill(-d, n, this.price, '13:25 平倉');
+        if (this.position) { this.out.push(L(`還保留 ${Math.abs(this.position)} 張。按保留進競價，或繼續平倉。`, 'sys')); return; }
+        this.settle();
+      } else if (['keep', 'wait', 'ff'].includes(k)) this.settle();
+      else if (k === 'status') this.out.push(...this.statusLines());
+      else this.out.push(L('13:25 只能 平倉、平N、或 保留。', 'warn'));
+    }
+    settle() {
+      const d = this.d, p1325 = this.price, auc = d.auction_price, kept = this.position;
+      let main = this.realized, auctionPnl = 0;
+      if (kept) {
+        const dd = kept > 0 ? 1 : -1, n = Math.abs(kept);
+        const mainIf = (p1325 - this.avg) * kept * 1000 - sideCost(p1325, n, dd > 0);
+        const realAuc = (auc - this.avg) * kept * 1000 - sideCost(auc, n, dd > 0);
+        main += mainIf; auctionPnl = realAuc - mainIf;
+        this.out.push(L(`13:30 集合競價 ${px(auc)}，保留的 ${n} 張在競價平倉。`, 'time'));
+        this.fill(-dd, n, auc, '13:30 競價');
+      } else this.out.push(L(`13:30 集合競價 ${px(auc)}，成交 ${n0(d.auction_volume_lots)} 張。`, 'time'));
+      this.phase = 'settled';
+      const total = main + auctionPnl;
+      const items = []; let hit = 0, labeled = 0;
+      this.segs.forEach((s, j) => {
+        const ans = sourceAnswer(s), mine = this.labels[j] || null; let ok = null;
+        if (mine && mine !== '不確定') { labeled++; ok = mine === ans; if (ok) hit++; }
+        items.push({ time: s.start, answer: ans, mine, ok, skipped_by_ff: this.ffUnlabelable.has(j) });
+      });
+      this.settlement = {
+        main_pnl: Math.round(main), auction_pnl: Math.round(auctionPnl), total_pnl: Math.round(total), gross: Math.round(this.gross),
+        cost: Math.round(this.costs), entries: this.entries, trades: this.trades.length, wins: this.trades.filter((t) => t.net > 0).length,
+        thin_trades: this.trades.filter((t) => t.thin).length, auction_price: auc, kept_lots: Math.abs(kept),
+        reading: { labeled, hit, items }, regime_label: d.regime_label, seed: d.seed, sha256: d.session_sha256,
+        hash_format: d.hash_format, generator_version: d.generator_version, canonical: canonical(d), lesson: this.lesson(total), discipline: this.discipline(total),
+      };
+      this.out.push(...this.settleLines());
+    }
+    // 紀律分（thread/021）：起點 50，逐項加減，夾在 0–100。看的是做法，不是賺多少。
+    discipline(total) {
+      const T = this.trades, n = T.length, items = [], w = (x) => n0(Math.round(x));
+      if (!n) items.push({ label: '沒有進場', delta: 0, reason: '今天沒有任何一筆交易，紀律分停在起點 50。' });
+      else {
+        const s1 = T.filter((t) => t.stop_at_entry).length, s2 = T.filter((t) => t.stop_later).length, s0 = n - s1 - s2;
+        items.push({ label: '停損紀律', delta: Math.round(25 * (s1 + 0.5 * s2) / n),
+          reason: `${n} 筆裡 ${s1} 筆進場就設停損、${s2} 筆持有中才補設、${s0} 筆全程沒設停損（進場就設算滿分 25，補設算一半）。` });
+        const st = T.filter((t) => !t.naked);
+        if (st.length) {
+          const over = st.filter((t) => t.max_risk > RISK_BUDGET);
+          items.push({ label: '停損距離×張數', delta: Math.round(10 * (st.length - over.length) / st.length),
+            reason: over.length ? `有設停損的 ${st.length} 筆中，${over.length} 筆停損打到會虧超過風險預算 ${w(RISK_BUDGET)} 元（最大 ${w(Math.max(...over.map((t) => t.max_risk)))}），張數或停損距離太大。`
+              : `有設停損的 ${st.length} 筆，停損打到最多虧 ${w(Math.max(...st.map((t) => t.max_risk)))} 元，都在風險預算 ${w(RISK_BUDGET)} 元內。` });
+        }
+        const bad = T.filter((t) => t.naked && t.net < -RISK_BUDGET);
+        if (bad.length) {
+          const worst = Math.min(...bad.map((t) => t.net));
+          items.push({ label: '裸倉虧超過預算', delta: -Math.min(40, 20 + Math.round((-worst - RISK_BUDGET) / RISK_BUDGET * 10)),
+            reason: `${bad.length} 筆沒設停損的單虧超過風險預算 ${w(RISK_BUDGET)} 元，最大一筆淨虧 ${w(-worst)} 元（超過越多扣越多，最多扣 40）。` });
+        }
+        if (this.enoughAt !== null && !this.reentryAfterEnough)
+          items.push({ label: '夠了就收', delta: 15, reason: `已實現賺到 ${w(this.peakAtEnough)} 元（≥${w(RISK_BUDGET)}）後就沒再進場，把賺到的留住了。` });
+        else if (this.enoughAt !== null && total < this.peakAtEnough - RISK_BUDGET / 2)
+          items.push({ label: '賺到後又吐回', delta: -10, reason: `曾經已實現賺到 ${w(this.peakAtEnough)} 元，之後再進場，收盤只剩 ${w(total)} 元。` });
+      }
+      if (this.limitHit) items.push({ label: '觸發每日虧損上限', delta: -30, reason: `今天虧到 ${w(DAILY_LOSS)} 元上限被系統強制收工。` });
+      const score = Math.max(0, Math.min(100, 50 + items.reduce((a, it) => a + it.delta, 0)));
+      return { score, base: 50, risk_budget: RISK_BUDGET, items };
+    }
+    lesson(total) {
+      if (!this.trades.length) return '今天一筆都沒做：空手也是一種決定，但下一場試著在你最有把握的一段出手一次。';
+      if (this.gross >= 0 && total < 0) return `價格其實沒輸（價差 ${money(this.gross)} 元），輸的是成本 ${n0(this.costs)} 元：少做幾筆、每筆抓大一點。`;
+      const worst = this.trades.reduce((a, b) => (b.net < a.net ? b : a));
+      if (worst.net < 0) return `影響最大的是那筆${worst.side} ${worst.lots} 張（${px(worst.entry)} → ${px(worst.exit)}），淨 ${money(worst.net)} 元。下一場同樣情況，先想好停損再進場。`;
+      return '今天每筆都沒虧大，守住了。下一場試著讓賺錢的單多抱一段。';
+    }
+    settleLines() {
+      const s = this.settlement, out = [L('══════ 結算 ══════', 'time')];
+      out.push(L(`總損益 ${money(s.total_pnl)} 元（主損益 ${money(s.main_pnl)}、競價 ${money(s.auction_pnl)}）。`, s.total_pnl > 0 ? 'up' : s.total_pnl < 0 ? 'down' : 'flat'));
+      out.push(L(`→ ${s.lesson}`, 'warn'));
+      const dc = s.discipline;
+      out.push(L(`紀律分 ${dc.score}／100（起點 ${dc.base}，看做法不看賺多少）：`, dc.score >= 70 ? 'up' : dc.score < 40 ? 'down' : 'sys'));
+      for (const it of dc.items) out.push(L(`  ${it.delta > 0 ? '+' : it.delta < 0 ? '−' : '±'}${Math.abs(it.delta)} ${it.label}：${it.reason}`, 'sys'));
+      out.push(L(`價差 ${money(s.gross)} 元，成本 ${n0(s.cost)} 元。進場 ${s.entries} 次、完整來回 ${s.trades} 筆、賺錢 ${s.wins} 筆、價差沒賺到成本 ${s.thin_trades} 筆。`));
+      const rd = s.reading;
+      if (rd.labeled) out.push(L(`判讀（只算來源）：標了 ${rd.labeled} 段，對 ${rd.hit} 段。`, 'sys'));
+      out.push(L(`今天的盤型：${s.regime_label}。每段真正是誰在動：`, 'sys'));
+      for (const it of rd.items) {
+        const mark = it.mine === null ? '' : `（你：${it.mine} ${it.ok === true ? '✓' : it.ok === false ? '✗' : ''}）`;
+        out.push(L(`  ${it.time} ${it.answer}${mark}`, 'sys'));
+      }
+      out.push(L(`種子 ${s.seed}，雜湊 ${s.sha256.slice(0, 16)}…，產生器 ${s.generator_version}。`, 'sys'));
+      return out;
+    }
+    statusLines() {
+      const pos = this.position ? `${this.position > 0 ? '多' : '空'} ${Math.abs(this.position)} 張 @ ${px(this.avg)}` : '空手';
+      const ex = [];
+      if (this.stop !== null) ex.push(`停損 ${px(this.stop)}`);
+      if (this.target !== null) ex.push(`停利 ${px(this.target)}`);
+      if (this.pending) ex.push(`掛單 ${this.pending.side > 0 ? '買' : '賣'}${this.pending.lots} @ ${px(this.pending.price)}`);
+      return [L(`部位：${pos}${ex.length ? '；' + ex.join('、') : ''}；已實現 ${money(this.realized)}（含成本）、未實現 ${money(this.unrealized(this.price))}。`, 'sys')];
+    }
+  }
+  function helpLines() {
+    return ['指令（直接打字，數字可接在後面）：',
+      '  買3 ／ 賣2      市價買進、放空 3、2 張；只打 買 就是 1 張（做多2、做空 也可以）',
+      '  買3 229        掛單：低於現價是「跌到才買」，高於現價是「漲破追買」（賣同理）',
+      '  回補、買回2     回補空單；賣出 賣掉多單；平倉、平2、全平 出場',
+      '  停損228.5 停利240   掛價位；停損3 停利5 是離成本幾檔（數字遠小於股價就當檔數）',
+      '  等 ／ 觀望      進到下一段　　快轉   跳到有變化（最多 4 段）',
+      '  部位　取消　換一場　判 回補（選配：判讀上一段是誰在動）',
+      '  13:25 只能 平倉、平N、保留'].map((t) => L(t, 'sys'));
+  }
+
+  // ================= 盤面產生器：移植 Mu v8 generate_v8_synthetic.py（因果式） =================
+  // 隱藏狀態 → 主動買賣流＋被動深度 → 價格逐分鐘浮現；外盤比由買賣流實測，與價格獨立。
+  // CL 加：獲利了結分多方／空方、盤型弧線只當權重傾向、股價級距與台股 tick 分級、振幅照史實分佈抽（不設門檻）、量依價位與振幅縮放。
+  function mulberry32(a) {
+    return function () { a |= 0; a = (a + 0x6D2B79F5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+  }
+  function rngKit(R) {
+    const u = (a, b) => a + (b - a) * R();
+    const gauss = (m, s) => { const a = 1 - R(), b = R(); return m + s * Math.sqrt(-2 * Math.log(a)) * Math.cos(2 * Math.PI * b); };
+    const logn = (s) => Math.exp(gauss(0, s));
+    const pick = (arr) => arr[Math.floor(R() * arr.length)];
+    const wpick = (w) => { const ks = Object.keys(w), tot = ks.reduce((a, k) => a + w[k], 0); let x = R() * tot; for (const k of ks) { x -= w[k]; if (x <= 0) return k; } return ks[ks.length - 1]; };
+    return { R, u, gauss, logn, pick, wpick };
+  }
+  // buy/sell 主動流倍數；ask/bid 被動深度倍數（賣牆吸收主動買＝出貨，買牆吸收主動賣＝吸籌）。前七個沿用 Mu v8 參數。
+  const SP = {
+    attack:         { buy: 1.55, sell: 0.55, ask: 0.65, bid: 1.10, drift: 0.035, vol: 1.35, dir: '多', src: '主動攻擊' },
+    distribution:   { buy: 1.45, sell: 0.70, ask: 2.60, bid: 0.85, drift: -0.03, vol: 1.20, dir: '空', src: '出貨' },
+    accumulation:   { buy: 0.70, sell: 1.45, ask: 0.85, bid: 2.60, drift: 0.03, vol: 1.20, dir: '多', src: '吸籌' },
+    dumping:        { buy: 0.55, sell: 1.55, ask: 1.10, bid: 0.65, drift: -0.035, vol: 1.35, dir: '空', src: '主動倒貨' },
+    balanced:       { buy: 1.00, sell: 1.00, ask: 1.25, bid: 1.25, drift: 0, vol: 0.80, dir: '無', src: '拉鋸' },
+    long_pt:        { buy: 0.80, sell: 1.25, ask: 1.00, bid: 1.05, drift: -0.018, vol: 0.90, dir: '空', src: '多方獲利了結' },
+    short_covering: { buy: 1.40, sell: 0.75, ask: 0.80, bid: 1.00, drift: 0.025, vol: 1.10, dir: '多', src: '空單回補' },
+    short_pt:       { buy: 1.25, sell: 0.80, ask: 1.05, bid: 1.00, drift: 0.018, vol: 0.90, dir: '多', src: '空方獲利了結' },
+  };
+  const RELATED = {
+    attack: ['attack', 'short_covering', 'long_pt', 'distribution'],
+    dumping: ['dumping', 'dumping', 'short_pt', 'accumulation'],   // thread/021：鏡像 attack 那列；空單回補的鏡像（多殺多）併入倒貨
+    distribution: ['distribution', 'dumping', 'balanced', 'attack'],
+    accumulation: ['accumulation', 'attack', 'balanced', 'dumping'],
+    balanced: ['balanced', 'attack', 'dumping', 'distribution', 'accumulation'],
+    long_pt: ['long_pt', 'dumping', 'balanced', 'short_pt'],
+    short_pt: ['short_pt', 'attack', 'balanced', 'long_pt'],
+    short_covering: ['short_covering', 'attack', 'balanced', 'long_pt'],
+  };
+  // 盤型：Mu v8 權重（獲利了結依盤型拆多空）＋三階段弧線傾向（只加權重，不鎖方向）
+  const REGIMES = {
+    uptrend_pullback: { label: '多頭趨勢、盤中拉回再攻', pull: 0.012, bias: 0.55,
+      w: { attack: 5, short_covering: 3, balanced: 3, long_pt: 2.5, short_pt: 0.5, accumulation: 2, distribution: 1, dumping: 1 },
+      arc: [{ attack: 2 }, { long_pt: 2, balanced: 1 }, { attack: 1.5, short_covering: 1 }] },
+    downtrend_bounce: { label: '空頭趨勢、盤中反彈再殺', pull: 0.012, bias: -0.55,
+      w: { dumping: 5, short_pt: 2.5, long_pt: 0.5, balanced: 3, short_covering: 3, distribution: 2, accumulation: 1, attack: 1 },
+      arc: [{ dumping: 1.5 }, { short_covering: 2, short_pt: 1 }, { dumping: 2 }] },
+    wide_range: { label: '大區間拉鋸', pull: 0.055, bias: 0,
+      w: { balanced: 5, attack: 2, dumping: 2, distribution: 2, accumulation: 2, long_pt: 1, short_pt: 1, short_covering: 2 },
+      arc: [{}, {}, {}] },
+    false_break_v: { label: '假跌破後 V 轉', pull: 0.02, bias: 0.25,
+      w: { long_pt: 1.5, short_pt: 1.5, dumping: 3, accumulation: 3, attack: 4, short_covering: 3, balanced: 2, distribution: 1 },
+      arc: [{ dumping: 2.5, long_pt: 1 }, { accumulation: 1, short_pt: 1.5, short_covering: 1 }, { attack: 2 }] },
+    false_breakout_rollover: { label: '假突破後翻空', pull: 0.02, bias: -0.25,
+      w: { attack: 3, distribution: 3, balanced: 2, long_pt: 2, short_pt: 1, dumping: 4, short_covering: 2, accumulation: 1 },
+      arc: [{ attack: 2.5, short_covering: 1 }, { distribution: 1, long_pt: 1.5 }, { dumping: 2 }] },
+  };
+  // thread/021 對稱修正：空單回補（偏多）沒有鏡像狀態，各盤型原本平均開→收 +1.0%（史實熱門股 −0.14%）。
+  // 多殺多併入主動倒貨：每個盤型倒貨權重加上同量的空單回補權重。修後開→收平均 +0.08%、多空頭盤型對稱。
+  for (const r of Object.values(REGIMES)) r.w.dumping = (r.w.dumping || 0) + (r.w.short_covering || 0);
+  const STAY = 0.62, RELATED_P = 0.30;
+  const isDiv = (s) => s === 'distribution' || s === 'accumulation';
+  function chooseStates(K, reg) {
+    const st = [];
+    const wAt = (i) => { const w = Object.assign({}, reg.w), a = reg.arc[Math.min(2, Math.floor(i / 6))]; for (const k in a) w[k] = (w[k] || 0) + a[k]; return w; };
+    for (let i = 0; i < 18; i++) {
+      let c;
+      if (st.length) {
+        const last = st[st.length - 1]; let run = 1;
+        for (let j = st.length - 2; j >= 0 && st[j] === last; j--) run++;
+        const roll = K.R();
+        if (roll < STAY && run < 3) c = last;
+        else if (roll < STAY + RELATED_P) c = K.pick(RELATED[last]);
+        else c = K.wpick(wAt(i));
+        if (c === last && run >= 3) c = K.pick(RELATED[last].filter((x) => x !== last));
+      } else c = K.wpick(wAt(i));
+      st.push(c);
+    }
+    // 教學核心：2–3 段背離（出貨／吸籌），不放開盤前兩段
+    const slots = []; for (let i = 2; i < 16; i++) slots.push(i);
+    for (let i = slots.length - 1; i > 0; i--) { const j = Math.floor(K.R() * (i + 1)); [slots[i], slots[j]] = [slots[j], slots[i]]; }
+    const nDiv = () => st.filter(isDiv).length;
+    while (nDiv() < 2 && slots.length) st[slots.pop()] = K.pick(['distribution', 'accumulation']);
+    while (nDiv() > 3) { let idx = -1; st.forEach((s, i) => { if (isDiv(s)) idx = i; }); st[idx] = 'balanced'; }
+    // 修連續超過 3 段（只用非背離狀態替換，背離數不變）
+    for (let guard = 0; guard < 50; guard++) {
+      let bad = -1;
+      for (let i = 3; i < 18; i++) if (st[i] === st[i - 1] && st[i] === st[i - 2] && st[i] === st[i - 3]) { bad = i; break; }
+      if (bad < 0) break;
+      const pool = ['balanced', 'attack', 'dumping', 'long_pt', 'short_pt']   // 拿掉沒有鏡像的空單回補，多空對稱.filter((x) => x !== st[bad] && x !== st[bad + 1]);
+      st[bad] = K.pick(pool);
+    }
+    return st;
+  }
+  // 股價級距權重（Koi 定）與振幅史實（Mu reference/amplitude-stats.md）
+  const BUCKETS = [[20, 50, 15], [50, 100, 45], [100, 300, 30], [300, 500, 6], [500, 1000, 3], [1000, 3000, 1]];
+  const AMP_MED = [3.93, 4.88, 5.32, 6.29, 6.31, 6.09];        // 6–12 月熱門股分月中位數平均
+  const AMP_SIG = [0.604, 0.550, 0.594, 0.456, 0.473, 0.597];   // ln(p90/p10)/2.563，熱門股表
+  const MOODS = [['悶', 0.8, 0.25], ['普通', 1.0, 0.5], ['韭菜', 1.25, 0.25]];
+  const MOOD_SIG2 = 0.0246;
+  // 證交所 2026-06-01～12-18（138 交易日）上市熱門股（≥3,000 張）各級距成交張數分位數（reference/volume-stats.md，thread/019）
+  const VOL_Q = [0.05, 0.10, 0.25, 0.5, 0.75, 0.90, 0.95];
+  const VOL_TABLE = [
+    [3282, 3597, 4789, 8601, 21271, 46628, 76799],     // 20-50
+    [3320, 3657, 4968, 9267, 21103, 48192, 80119],     // 50-100
+    [3323, 3642, 5051, 8933, 19534, 45452, 77275],     // 100-300
+    [3292, 3516, 4615, 8240, 20617, 46016, 64768],     // 300-500
+    [3184, 3491, 4467, 8196, 20327, 36211, 47760],     // 500-1000
+    [3233, 3423, 4156, 6233, 14412, 28654, 40605],     // 1000-3000
+  ];
+  // 量跟振幅（含情緒）用高斯 copula 連動：史實熱門股 log 量 vs log 振幅 r=0.107；邊際分佈仍是上表
+  const VOL_AMP_RHO = 0.11;
+  const normCdf = (z) => { const t = 1 / (1 + 0.2316419 * Math.abs(z)), y = t * (0.319381530 + t * (-0.356563782 + t * (1.781477937 + t * (-1.821255978 + t * 1.330274429))));
+    const p = 1 - Math.exp(-z * z / 2) / Math.sqrt(2 * Math.PI) * y; return z >= 0 ? p : 1 - p; };
+
+  // 經驗分佈反查：分位數之間對數線性內插；p5 以下、p95 以上照相鄰斜率外推（u 夾在 1%–99%），所以會有少數 <3,000 張
+  function drawVolume(bi, u) {
+    const qs = VOL_Q, vs = VOL_TABLE[bi].map(Math.log), x = Math.min(0.99, Math.max(0.01, u));
+    let k = 0; while (k < qs.length - 2 && x > qs[k + 1]) k++;
+    const t = (x - qs[k]) / (qs[k + 1] - qs[k]);
+    return Math.max(100, Math.round(Math.exp(vs[k] + (vs[k + 1] - vs[k]) * t)));
+  }                                      // 情緒係數本身的對數變異，從級距 σ 扣掉避免重算
+  const volumeClock = (m) => 16 + 98 * Math.exp(-m / 24) + 36 * Math.exp(-(265 - m) / 34);
+  const CLOCK_TOTAL = (() => { let s = 0; for (let m = 0; m < 265; m++) s += volumeClock(m) * 2; return s; })();
+  const UNIT = 0.0022;   // 一個「力道單位」＝股價 0.22%（Mu v8 在 150–360 元、一檔 0.5 的尺度）
+  const r2 = (x) => Math.round(x * 100) / 100, r4 = (x) => Math.round(x * 1e4) / 1e4;
+
+  // thread/021：原本錨點整天停在開盤價，回歸力把每一段走勢拉回開盤 → 第一段方向延續到收盤只剩 23%。
+  // 改成每分鐘以 3% 跟上價格的 EMA：保留盤中拉回，但趨勢走得出去。配合下面的多空對稱修正，2000 場延續率 50.7%，五種盤型 42–55%。
+  const ANCHOR_EMA = 0.03;
+  function runPath(seed, ctx, v) {
+    const K = rngKit(mulberry32((seed ^ 0x9E3779B9) >>> 0));
+    const { states, reg, open, prev, lu, ld, S } = ctx;
+    const unit = prev * UNIT * v;
+    const clampP = (x) => Math.min(lu, Math.max(ld, x));
+    let price = open, anchor = open, minute = 0, cumV = 0, cumOut = 0, cumAmt = 0;
+    let mkt = K.gauss(reg.bias * 0.35, 0.18), sector = mkt + K.gauss(reg.bias * 0.45, 0.22);
+    const baseScale = ctx.yVol / CLOCK_TOTAL;
+    const segs = [];
+    states.forEach((state, i) => {
+      const P0 = SP[state], P = {};
+      for (const k of ['buy', 'sell', 'ask', 'bid', 'drift']) P[k] = P0[k] * K.logn(0.16);
+      const minutes = i === 17 ? 10 : 15, segOpen = price, closes = [];
+      let hi = price, lo = price, vol = 0, out = 0, amt = 0;
+      for (let m = 0; m < minutes; m++) {
+        const base = volumeClock(minute) * P0.vol * K.logn(0.22);
+        const buyF = base * P.buy * K.logn(0.18), sellF = base * P.sell * K.logn(0.18);
+        const o = Math.max(1, Math.round(buyF * S)), inn = Math.max(1, Math.round(sellF * S));
+        const press = buyF / (175 * P.ask) - sellF / (175 * P.bid);
+        const anchorF = (anchor - price) / unit * reg.pull;
+        const units = Math.max(-3, Math.min(3, press + P.drift + anchorF + K.gauss(0, 0.38)));
+        const n = units * unit / tickOf(units >= 0 ? price : price - 1e-6);
+        const whole = Math.floor(Math.abs(n)), frac = Math.abs(n) - whole;
+        const steps = (whole + (K.R() < frac ? 1 : 0)) * (n < 0 ? -1 : 1);
+        price = clampP(addTicks(price, steps));
+        hi = Math.max(hi, price); lo = Math.min(lo, price);
+        anchor += (price - anchor) * ANCHOR_EMA;   // 錨點＝慢慢跟上價格的合理價（thread/021），不再整天釘在開盤價
+        vol += o + inn; out += o; amt += price * (o + inn); closes.push(price); minute++;
+      }
+      cumV += vol; cumOut += out; cumAmt += amt;
+      const recent = segs.slice(-2);
+      const rollV = vol + recent.reduce((a, s) => a + s.volume_lots, 0), rollO = out + recent.reduce((a, s) => a + s.outer_lots, 0);
+      let baseline = 0; for (let j = 0; j < minutes; j++) baseline += volumeClock(minute - minutes + j) * 2 * baseScale;
+      mkt += K.gauss(reg.bias * 0.035, 0.09); sector += K.gauss(reg.bias * 0.055, 0.13);
+      const depth = Math.max(20, vol * K.u(0.35, 0.65));
+      segs.push({
+        index: i + 1, start: hhmm(i * 15), end: hhmm(i * 15 + minutes), minutes, state, state_label: P0.src,
+        open: segOpen, high: hi, low: lo, close: price, change_pct: r4((price / segOpen - 1) * 100),
+        volume_lots: vol, volume_per_min: r2(vol / minutes), outer_lots: out, inner_lots: vol - out, outer_pct: r4(out / vol * 100),
+        cumulative_outer_pct: r4(cumOut / cumV * 100), rolling_outer_pct: r4(rollO / rollV * 100), volume_ratio: r4(vol / baseline),
+        bid_depth_lots: Math.max(10, Math.round(depth * P.bid * K.logn(0.18))), ask_depth_lots: Math.max(10, Math.round(depth * P.ask * K.logn(0.18))),
+        market_pct: r4(mkt), sector_pct: r4(sector), direction_label: P0.dir, source_label: P0.src, vwap: r4(cumAmt / cumV), minute_closes: closes,
+      });
+      anchor = anchor * (1 + (reg.bias * 0.00045 + K.gauss(0, 0.0007)) * v);
+    });
+    const amp = (Math.max(...segs.map((s) => s.high)) - Math.min(...segs.map((s) => s.low))) / prev * 100;
+    return { segs, amp, cumV, K };
+  }
+
+  function generate(seed) {
+    seed = seed >>> 0;
+    const K = rngKit(mulberry32(seed));
+    const regName = K.pick(Object.keys(REGIMES)), reg = REGIMES[regName];
+    // 股價：級距照權重，級距內對數分佈再偏低端
+    const tot = BUCKETS.reduce((a, b) => a + b[2], 0);
+    let x = K.R() * tot, bi = 0; for (; bi < BUCKETS.length - 1; bi++) { x -= BUCKETS[bi][2]; if (x <= 0) break; }
+    const [blo, bhi] = BUCKETS[bi];
+    const prev = Math.max(blo, floorTick(blo * Math.pow(bhi / blo, Math.pow(K.R(), 1.25))));
+    const lu = floorTick(prev * 1.1), ld = ceilTick(prev * 0.9);
+    // 情緒（悶／普通／韭菜）× 級距振幅對數常態 → 本場目標振幅；不設門檻、不重抽
+    let mr = K.R(), mood = MOODS[0]; for (const m of MOODS) { mood = m; mr -= m[2]; if (mr <= 0) break; }
+    const sig = Math.sqrt(Math.max(0.05, AMP_SIG[bi] * AMP_SIG[bi] - MOOD_SIG2));
+    const targetAmp = Math.min(18, Math.max(0.6, AMP_MED[bi] * mood[1] * Math.exp(K.gauss(0, sig))));
+    const activity = Math.pow(targetAmp / AMP_MED[bi], 0.5) * K.logn(0.15);
+    // 盤前脈絡（Mu v8，價位改依級距對齊）
+    const sgn = reg.bias >= 0 ? 1 : -1;
+    const five = regName === 'wide_range' ? K.u(-4, 6) : K.u(4, 18) * sgn;
+    const fs = five >= 0 ? 1 : -1;
+    const ma5 = snapPrice(prev / (1 + K.u(0.01, 0.07) * fs)), ma10 = snapPrice(ma5 / (1 + K.u(0.005, 0.045) * fs)), ma20 = snapPrice(ma10 / (1 + K.u(0, 0.04) * fs));
+    const yOpen = snapPrice(prev * K.u(0.985, 1.005));
+    const yHigh = snapPrice(Math.max(prev, yOpen) * K.u(1.002, 1.018)), yLow = snapPrice(Math.min(prev, yOpen) * K.u(0.965, 0.995));
+    // 昨日量：照證交所熱門股該級距分佈抽（thread/016、019），不設門檻；與本場振幅（含情緒）弱相關
+    const zAmp = Math.log(targetAmp / AMP_MED[bi]) / AMP_SIG[bi];
+    const yVol = drawVolume(bi, normCdf(VOL_AMP_RHO * zAmp + Math.sqrt(1 - VOL_AMP_RHO * VOL_AMP_RHO) * K.gauss(0, 1)));
+    const kdK = Math.min(92, Math.max(12, 52 + five * 1.7 + K.u(-7, 7))), kdD = Math.min(90, Math.max(10, kdK - K.u(2, 16) * fs));
+    const gap = (K.u(-0.008, 0.010) + reg.bias * 0.004) * targetAmp / 6;
+    const open = Math.min(lu, Math.max(ld, snapPrice(prev * (1 + gap))));
+    const states = chooseStates(K, reg);
+    const S = yVol / CLOCK_TOTAL * activity;
+    const ctx = { states, reg, open, prev, lu, ld, S, yVol };
+    // 波動參數校準：同一組亂數重跑，調 v 讓全天振幅逼近目標振幅
+    let v = 1, best = null;
+    for (let it = 0; it < 6; it++) {
+      const r = runPath(seed, ctx, v);
+      if (!best || Math.abs(r.amp - targetAmp) < Math.abs(best.amp - targetAmp)) best = Object.assign(r, { v });
+      if (Math.abs(r.amp / targetAmp - 1) < 0.04) break;
+      v = Math.min(8, Math.max(0.05, v * Math.pow(targetAmp / Math.max(r.amp, 0.05), 0.9)));
+    }
+    const { segs, cumV } = best, last = segs[17].close, K2 = best.K;
+    // 收盤競價：潛在失衡 → 試撮與最終價（Mu v8），不看最後一段方向
+    const unit = prev * UNIT, clampP = (p) => Math.min(lu, Math.max(ld, snapPrice(p)));
+    const imb = K2.gauss(reg.bias * 0.55, 0.75);
+    const trialU = Math.max(-8, Math.min(8, Math.round(imb * 3 + K2.gauss(0, 0.7))));
+    const finalU = Math.max(-10, Math.min(10, trialU + Math.round(K2.gauss(0, 1.1))));
+    const t1325 = clampP(last + trialU * unit), auction = clampP(last + finalU * unit);
+    const t1328 = clampP(t1325 + (auction - t1325) * K2.u(0.35, 0.8));
+    const aucVol = Math.round(cumV * K2.u(0.05, 0.14));
+    const d = {
+      version: 'v8', generator_version: 'standalone-gen.js/0.2 (port of generate_v8_synthetic.py/1.0)', hash_format: HASH_FORMAT,
+      seed, regime: regName, regime_label: reg.label, mood: mood[0], mood_factor: mood[1],
+      amplitude_target_pct: r2(targetAmp), vol_scale: r4(best.v), amplitude_pct: r4(best.amp),
+      prev_close: prev, open, tick: tickOf(prev), limit_up: lu, limit_down: ld, ma5, ma10, ma20, kd_k: Math.round(kdK * 10) / 10, kd_d: Math.round(kdD * 10) / 10,
+      five_day_move_pct: Math.round(five * 10) / 10,
+      yesterday: { open: yOpen, high: Math.max(yHigh, yOpen, prev), low: Math.min(yLow, yOpen, prev), close: prev, volume_lots: yVol },
+      segments: segs, continuous_volume_lots: cumV, divergence_segments: segs.filter((s) => isDiv(s.state)).length,
+      trial_price_1325: t1325, trial_price_1328: t1328, trial_bid_lots: Math.max(10, Math.round(aucVol * K2.u(0.55, 1.15) * (1 + imb * 0.22))),
+      trial_ask_lots: Math.max(10, Math.round(aucVol * K2.u(0.55, 1.15) * (1 - imb * 0.22))), auction_price: auction, auction_volume_lots: aucVol,
+    };
+    d.session_sha256 = sha256(canonical(d));
+    return d;
+  }
+
+  const api = { sha256, canonical, parseCommand, roundTripCost, sourceAnswer, Game, generate, pregameLines, HASH_FORMAT, NARRATION_TEMPLATES, px, tickOf, addTicks, onGrid, snapPrice };
+  if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.DTCore = api;
+})(typeof window !== 'undefined' ? window : this);
+</script>
+<script>
+(function () {
+  'use strict';
+  const C = window.DTCore;
+  let game = null, session = null, view = null, settlement = null, seed = 0;
+  let allLines = [];
+  const $ = (id) => document.getElementById(id);
+  const fmt = C.px;
+  const money = (x) => (x > 0 ? '+' : x < 0 ? '-' : '') + Math.abs(Math.round(x)).toLocaleString('en-US');
+
+  function line(target, l) { const d = document.createElement('div'); d.className = l.c || 'info'; d.textContent = l.t; target.appendChild(d); }
+  function addLines(lines) { const log = $('log'); for (const l of lines) { line(log, l); allLines.push(l.t); } log.scrollTop = log.scrollHeight; }
+
+  function renderStatus() {
+    const v = view, chg = v.chg_pct;
+    const cls = chg > 0 ? 'up' : chg < 0 ? 'down' : 'flat', arrow = chg > 0 ? '▲' : chg < 0 ? '▼' : '─';
+    let pos = '空手'; if (v.position) pos = (v.position > 0 ? '多' : '空') + Math.abs(v.position) + '@' + fmt(v.avg);
+    const pnlCls = v.pnl > 0 ? 'up' : v.pnl < 0 ? 'down' : 'flat';
+    const s = $('status'); s.innerHTML = '';
+    const parts = [['t', v.time], ['sep', ' │ '], [cls, fmt(v.price) + ' ' + arrow + (chg >= 0 ? '+' : '') + chg.toFixed(2) + '%'],
+      ['sep', ' │ '], ['', pos], ['sep', ' │ '], [pnlCls, '損益 ' + money(v.pnl)]];
+    if (v.stop != null || v.target != null) {
+      parts.push(['sep', ' │ ']);
+      parts.push(['sys', (v.stop != null ? '損' + fmt(v.stop) : '') + (v.stop != null && v.target != null ? ' ' : '') + (v.target != null ? '利' + fmt(v.target) : '')]);
+    }
+    for (const [c, t] of parts) { const e = document.createElement('span'); if (c) e.className = c; e.textContent = t; s.appendChild(e); }
+  }
+  function renderPrices() {
+    const p = $('prices'); p.innerHTML = '<span class="h">每段收</span>';
+    let prev = view.pre.prev_close; const rows = [['昨收', prev, 'flat']];
+    if (view.open != null) { rows.push(['開', view.open, view.open > prev ? 'up' : view.open < prev ? 'down' : 'flat']); prev = view.open; }
+    for (const s of view.segs) { rows.push([s.end, s.close, s.close > prev ? 'up' : s.close < prev ? 'down' : 'flat']); prev = s.close; }
+    for (const [t, x, c] of rows) {
+      const d = document.createElement('div');
+      const a = document.createElement('span'); a.className = 'tm'; a.textContent = t;
+      const b = document.createElement('span'); b.className = c; b.textContent = fmt(x);
+      d.appendChild(a); d.appendChild(b); p.appendChild(d);
+    }
+    p.scrollTop = p.scrollHeight;
+  }
+  function buttons(list) {
+    const r = $('row2'); r.innerHTML = '';
+    for (const [label, cls, fn] of list) {
+      if (fn === null) { r.appendChild(feedbackLink(label)); continue; }   // 給回饋：真正的連結，不是 button
+      const b = document.createElement('button'); b.textContent = label; if (cls) b.className = cls; b.addEventListener('click', fn); r.appendChild(b);
+    }
+  }
+  function renderButtons() {
+    const ph = view.phase;
+    document.body.dataset.phase = ph;   // 橫式結算時底部列已有「換一場」，藏掉重複的那顆（thread/027）
+    if (ph === 'pregame') { buttons([['09:00 開盤', 'go', () => send('開盤')]]); $('cmd').placeholder = '按開盤開始'; }
+    else if (ph === 'trading') {
+      buttons([['買', 'buy', () => sideCmd('買')], ['賣', 'sell', () => sideCmd('賣')], ['等', '', () => send('等')], ['快轉', '', () => send('快轉')]]);
+      $('cmd').placeholder = '張數或指令，例：3、停損228.5';
+    } else if (ph === 'final') {
+      if (view.position) {
+        buttons([['全部平倉 @' + fmt(view.price), '', () => { const n = $('cmd').value.trim(); send(/^\d+$/.test(n) ? '平' + n : '平倉'); }], ['保留進競價', '', () => send('保留')]]);
+        $('cmd').placeholder = '先打數字再按平倉＝只平那幾張';
+      } else { buttons([['看結算', '', () => send('等')]]); $('cmd').placeholder = '空手不能新開倉'; }
+    } else if (ph === 'settled') {
+      buttons([['複製紀錄', '', copyLog], ['給回饋', '', null], ['驗證雜湊', '', verify], ['下載盤面', '', download], ['同盤再玩', '', () => start(seed, false)], ['換一場', '', confirmNew]]);
+      $('cmd').placeholder = '今天收盤了';
+    }
+  }
+  function render() {
+    renderStatus(); renderPrices(); renderButtons();
+    const settledNow = view.phase === 'settled';
+    $('hint').classList.toggle('hidden', !settledNow);
+    $('hint').textContent = settledNow ? '想給回饋：先按「複製紀錄」，再按「給回饋」開表單，貼到第一題（6 題都選填）。' : '';
+  }
+  // 結算後換一場要按兩次（thread/023）：第一下變「確定換一場？」，5 秒內再按才換；盤中不加確認
+  function confirmNew(e) {
+    const b = e && e.currentTarget && e.currentTarget.tagName ? e.currentTarget : null;
+    if (b && b.dataset.armed === '1') { start(randomSeed(), false); return; }
+    for (const x of [b, $('newgame')]) {
+      if (!x) continue;
+      x.dataset.armed = '1'; x.dataset.label = x.dataset.label || x.textContent; x.textContent = '確定換一場？'; x.classList.add('confirm');
+      clearTimeout(x._t); x._t = setTimeout(() => { x.dataset.armed = ''; x.textContent = x.dataset.label; x.classList.remove('confirm'); }, 5000);
+    }
+  }
+  function sideCmd(word) {
+    const v = $('cmd').value.trim();
+    if (!v) return send(word);
+    if (/^\d+(\s+\d+(\.\d+)?)?$/.test(v)) return send(word + v);
+    send(v);
+  }
+  function send(text) {
+    if (!text) return;
+    $('cmd').value = '';
+    const p = C.parseCommand(text);
+    if (p && p.kind === 'newgame') return start(randomSeed(), false);
+    const r = game.cmd(text);
+    view = r.view; if (r.settlement) settlement = r.settlement;
+    addLines(r.lines); render();
+  }
+  function verify() {
+    if (!settlement) return;
+    const got = C.sha256(C.canonical(session));
+    const ok = got === settlement.sha256 && got === view.pre.session_sha256;
+    addLines([{ t: '開局公布的雜湊：' + view.pre.session_sha256, c: 'sys' }, { t: '結算盤面算出來：' + got, c: 'sys' },
+      ok ? { t: '✓ 一致：盤面開局就鎖定，沒有被改過。', c: 'ok' } : { t: '✗ 不一致！', c: 'bad' }, { t: '算法：' + settlement.hash_format, c: 'sys' }]);
+  }
+  function download() {
+    if (!settlement) return;
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([settlement.canonical], { type: 'application/json' }));
+    a.download = 'daytrade-mud-seed-' + seed + '.json'; a.click();
+  }
+  function copyLog() {
+    const s = settlement || {};
+    const text = ['在MUD裡面被上沖下洗 試玩紀錄', '種子 ' + seed + '　盤型 ' + (s.regime_label || '') + '　總損益 ' + money(s.total_pnl || 0),
+      '產生器 ' + (s.generator_version || '') + '　雜湊 ' + (s.sha256 || ''), '', ...allLines, '', '回饋（好玩嗎？哪裡看不懂？哪裡不像真盤？）：', ''].join('\n');
+    const done = () => addLines([{ t: '已複製整場紀錄。按「給回饋」開表單，貼到第一題就行。', c: 'ok' }]);
+    const fallback = () => { const ta = document.createElement('textarea'); ta.value = text; document.body.appendChild(ta); ta.select();
+      try { document.execCommand('copy'); done(); } catch (e) { addLines([{ t: '這個瀏覽器不讓網頁複製，請長按紀錄自己選取。', c: 'warn' }]); } ta.remove(); };
+    if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(text).then(done, fallback); else fallback();
+  }
+  // 回饋表單（thread/023、025）：iOS 內嵌瀏覽器常擋 window.open，改用真正的 <a target=_blank> 連結按鈕；
+  // 點下去同時把網址印在畫面上（可長按整段選取），萬一新分頁還是被擋，玩家也能自己複製。網址由程式設定，單檔仍可離線玩。
+  const FORM_URL = 'https://docs.google.com/forms/d/e/1FAIpQLSdZncSiNAswqlcXGYLQQzC_JMa47bKfwmA9_RmjmHmrZEWSIg/viewform';
+  function feedbackLink(label) {
+    const a = document.createElement('a');
+    a.className = 'btn'; a.textContent = label;
+    a.href = FORM_URL; a.target = '_blank'; a.rel = 'noopener';
+    a.addEventListener('click', showFormUrl);
+    return a;
+  }
+  function showFormUrl() {
+    addLines([{ t: '回饋表單在新分頁打開。第一題貼上整場紀錄：還沒按過「複製紀錄」的話，先回來按一下再貼。沒打開的話，長按下面網址複製，貼到瀏覽器：', c: 'ok' }]);
+    const u = document.createElement('div'); u.className = 'url'; u.textContent = FORM_URL;
+    $('log').appendChild(u); $('log').scrollTop = $('log').scrollHeight;
+  }
+  function randomSeed() { const a = new Uint32Array(1); (window.crypto || {}).getRandomValues ? crypto.getRandomValues(a) : (a[0] = Math.floor(Math.random() * 4294967295)); return a[0] % 1000000000; }
+  function readSeed() { const m = location.hash.match(/seed=(\d+)/); return m ? parseInt(m[1], 10) : randomSeed(); }
+
+  function start(newSeed, firstTime) {
+    seed = newSeed;
+    { const nb = $('newgame'); clearTimeout(nb._t); nb.dataset.armed = ''; nb.textContent = '換一場'; nb.classList.remove('confirm'); }
+    try { history.replaceState(null, '', '#seed=' + seed); } catch (e) { /* file:// 有些瀏覽器不允許 */ }
+    session = C.generate(seed); game = new C.Game(session); view = game.view(); settlement = null; allLines = [];
+    const pre = C.pregameLines(view.pre);
+    const box = $('predata'); box.innerHTML = '';
+    for (const l of pre) line(box, l);
+    line(box, { t: '本場雜湊（結算時驗證）：' + view.pre.session_sha256, c: 'sys' });
+    if (!firstTime) {
+      $('log').innerHTML = '';
+      addLines([{ t: '══════ 換一場新盤 ══════', c: 'time' }, ...pre, { t: '本場雜湊：' + view.pre.session_sha256.slice(0, 16) + '…', c: 'sys' }]);
+      render();
+    }
+  }
+  $('start').addEventListener('click', () => {
+    $('intro').classList.add('hidden');
+    for (const id of ['newgame', 'newgame2', 'mid', 'bar']) $(id).classList.remove('hidden');
+    addLines(C.pregameLines(view.pre));
+    send('開盤'); $('cmd').focus();
+  });
+  $('newgame2').addEventListener('click', () => start(randomSeed(), false));   // 只在橫式盤中顯示，結算時藏起來
+  $('newgame').addEventListener('click', (e) => (view && view.phase === 'settled' ? confirmNew(e) : start(randomSeed(), false)));
+  $('send').addEventListener('click', () => send($('cmd').value.trim()));
+  $('cmd').addEventListener('keydown', (e) => {
+    if (e.key !== 'Enter') return;
+    const v = $('cmd').value.trim();
+    if (/^\d+$/.test(v) && view.phase === 'trading') { addLines([{ t: '只打數字的話，請按「買」或「賣」決定方向。', c: 'warn' }]); return; }
+    send(v);
+  });
+  start(readSeed(), true);
+  $('start').disabled = false;
+})();
+</script>
+</body>
+</html>
